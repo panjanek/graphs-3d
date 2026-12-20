@@ -125,6 +125,12 @@ internal static class TakeCommand
         var (plan, hash) = TakePlan.LoadOrBake(recipe, scene, replay, sceneFile, rebake, output, token, directed);
         directed = null;
         recipe.Alternatives?.Report(plan.Alternatives ?? [], output);
+        if (plan.Live != null)
+        {
+            int discovered = plan.Births!.Count(t => t <= plan.Frames[^1].Time);
+            output.WriteLine($"Live expansion: {discovered} of {scene.Points.Length} positions by the final frame, " +
+                $"{plan.Live.Checkpoints.Length:N0} bytes of motion checkpoints.");
+        }
         if (!take && !strip)
         {
             stats?.Save(scene, output);
@@ -133,7 +139,7 @@ internal static class TakeCommand
 
         string device = builder.UseGpu();
         using var renderer = new StillRenderer(scene, recipe.Style, plan.Births, recipe.Growth?.FadeSeconds ?? 0,
-            stats?.Graphics, culling, plan.Alternatives?.Select(p => p.Nodes).ToArray());
+            stats?.Graphics, culling, plan.Alternatives?.Select(p => p.Nodes).ToArray(), plan.Live);
         (StillOptions Options, IBoardOverlay? Board) Frame(int index)
         {
             var sample = plan.Frames[index];

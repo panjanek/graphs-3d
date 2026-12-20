@@ -29,20 +29,7 @@ public static class ForceLayout
             for (int i = 0; i < origins.Length; i++) scene.Points[i].X += shifts[origins[i]];
         }
         int count = scene.Points.Length;
-        var offsets = new int[count + 1];
-        foreach (var (a, b) in scene.Links)
-        {
-            offsets[a + 1]++;
-            offsets[b + 1]++;
-        }
-        for (int i = 1; i < offsets.Length; i++) offsets[i] += offsets[i - 1];
-        var cursor = (int[])offsets.Clone();
-        var indices = new int[scene.Links.Length * 2];
-        foreach (var (a, b) in scene.Links)
-        {
-            indices[cursor[a]++] = b;
-            indices[cursor[b]++] = a;
-        }
+        var (offsets, indices) = scene.Adjacency();
 
         using var grid = new GpuProgram("layout.comp");
         using var points = Storage.Upload(scene.Points);

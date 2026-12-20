@@ -4,6 +4,8 @@ Start with [Boxoban 634](boxoban634-follow.take.json) for the clearest decisions
 
 | Shot | Scene positions | Suggested frames | What to look for |
 |---|---:|---|---|
+| [Boxoban 352 live follow](boxoban352-live.take.json) | 935 | 0–900 | Follow all 31 pushes while new branches spread from the route |
+| [Boxoban 352 live wide](boxoban352-live-wide.take.json) | 935 | 0–900 | The same expansion in a fixed wide shot |
 | [Boxoban 331 flyby](boxoban331-alternatives.take.json) | 1,176 | 0–720 | Two 22-push branches with a shared opening and finish |
 | [Boxoban 348 forks](boxoban348-alternatives.take.json) | 1,100 | 282–382 | At push 18 the amber branch rejoins and the cyan branch begins |
 | [Boxoban 530 orbit](boxoban530-orbit.take.json) | 73 | 0–720 | A loop around twelve consecutive forced decisions |
@@ -36,6 +38,43 @@ Set `look.route` to `full` for one unbroken bright path. To compare the three pa
 Signal is a good starting point. Voltage separates the solution from the losses by brightness as well as hue. All three group unknown and solvable side positions together. For a diagnostic view, override `look.colors.unknown` with a separate color. Unknown means some successor was omitted and the available graph gives no proof either way.
 
 For a large flyby, start at `nodeOpacity: 0.12`, `deadOpacity: 0.59`, `edgeOpacity: 0.43` and `deadEdgeOpacity: 0.75`. Context uses alpha blending in stable draw order, so overlapping translucent nodes approximate depth. The path has its own depth pass.
+
+## Live expansion
+
+The [follow shot](boxoban352-live.take.json) starts with just the root. The camera follows the white marker between clusters and pulls back as the last positions settle. The [wide shot](boxoban352-live-wide.take.json) uses the same scene, replay clock and simulation settings, so you can cut between them at the same frame index. Both use [Boxoban Hard](#level-packs) puzzle 352. Keep the same cached scene for both.
+
+```powershell
+& $g3d take examples/boxoban352-live.take.json --profile 720p --out runs/live/flyby --stats runs/live/flyby-stats.json
+& $g3d strip examples/boxoban352-live-wide.take.json --from 150 --to 871 --count 4 --columns 2 --width 736 --out runs/live/expansion.png
+ffmpeg -framerate 60 -i runs/live/flyby/frame-%06d.png -frames:v 900 -vf scale=out_color_matrix=bt709 -c:v libx264 -crf 14 -pix_fmt yuv420p -colorspace bt709 -color_trc bt709 -color_primaries bt709 -movflags +faststart runs/live/boxoban352-live.mp4
+```
+
+Add a `reveal` object to any take with replay motion. All settings after `type` are optional.
+
+```json
+{
+  "type": "live",
+  "leadPushes": 2,
+  "layerSeconds": 0.2,
+  "nodesPerSecond": 150,
+  "fadeSeconds": 0.23,
+  "settleSeconds": 1.55
+}
+```
+
+| Setting | Default | Effect |
+|---|---:|---|
+| `leadPushes` | 2 | How many solution pushes to reveal ahead. The first few appear during the lead-in. At 0, each destination is ready just as the marker starts moving toward it. |
+| `layerSeconds` | 0.16 | Minimum delay before a side node can spawn from its parent, in seconds (0.01–60). |
+| `nodesPerSecond` | Unlimited | Optional cap on new side nodes per second across the whole scene (1–1,000,000). The solution has a reserved schedule. |
+| `fadeSeconds` | 0.3 | Time to grow a sphere to its full size and fade in the attached links. |
+| `settleSeconds` | 1.1 | Duration of local movement after discovery, in seconds (0.05–10). |
+
+The solver and scene builder first select the graph using the usual limits. During take baking, a queue releases children in order of readiness along the same discovery tree used for branch sampling. Each new side node starts near its parent's current position. Springs act on discovered links and a spatial grid finds nearby nodes for repulsion. The new nodes move under damping, then settle at their cached coordinates. Older nodes stay fixed and influence the new ones. The solution stays fixed throughout so the camera, board and marker share the original replay.
+
+Use a higher rate or smaller radius if the branches lag behind the player. The rate applies before visual sampling. `bake` prints how many positions are scheduled by the last frame. Allow extra time for the last ones to settle. On this shot the last node appears at 11.92 s, the solution finishes at 12.95 s and motion settles by 13.48 s.
+
+The take table stores discovery times and nine XYZ checkpoints per node (108 bytes before base64 encoding). A GPU compute pass interpolates them at absolute frame time before culling. Sampling compacts the uploaded tracks, and alternative strokes use the same motion as their nodes. The `live` entry in per-frame GPU timings measures this pass. Use `along-route` for the lighter fixed layout with growing links.
 
 ## Alternative winning paths
 
@@ -160,7 +199,3 @@ The survey grows up to 100,000 positions from the chosen solution with terminal 
 | Bundled Classic 1 | 103 | 6 | 6 | 81 |
 
 The solver found minimum-push routes for all 1,000 Boxoban puzzles in this pack. The survey also tried all 90 levels in the classic collection at 8,000 expansions and retried the unsolved levels with up to ten crates at 500,000. It verified Level 2 in 137 pushes and found minimum-push solutions for Levels 1, 38 and 78 in 97, 81 and 136 pushes. The remaining searches were inconclusive. The two versions of Level 1 are different maps.
-
-## Next experiments
-
-**Simulate live expansion.** Queue new positions around upcoming pushes, seed each near its parent and relax just the new region while damping old positions. Record discovery events and checkpoint the simulation for deterministic seeks. Keep the current fixed graph for cuts that need identical framing.

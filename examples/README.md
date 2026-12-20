@@ -11,7 +11,7 @@ Two more shots use the same Classic 1 scene. The [growth shot](classic1-growth.t
 
 The [Classic 2a flyby](classic2a-1m.take.json) uses [one million positions](classic2a-1m.scene.json) and a fixed sample of side links. See [large graphs and GPU profiling](PERFORMANCE.md) for measurements and comparison commands.
 
-See [filming the winning path](SHOTS.md) for nine more recipes, three saturated palettes, soft tracking, branch growth, translucent meshes and a survey of narrow passages and alternative solutions.
+See [filming the winning path](SHOTS.md) for eleven more recipes, three saturated palettes, soft tracking, live expansion, translucent meshes and a survey of narrow passages and alternative solutions.
 
 ```powershell
 dotnet publish src/Graphs3D.Cli -c Release -o artifacts/g3d
@@ -110,6 +110,8 @@ Set `t` in seconds to pin an arrival. The first and last times default to zero a
 `reveal.type` defaults to `all`. To animate expansion, choose `breadth-first` for shortest directed push depth or `discovery` for the order the scene builder added nodes. Set `fraction` to a nondecreasing scalar curve from 0 to 1. Zero retains the root. The camera fits the settled scene once. A new node scales up over `fadeSeconds` (default 0.3) while links extend from earlier endpoints. Allow this much time after the last key for the final branches to finish growing.
 
 Use `reveal.type: "along-route"` with replay motion to reveal the route just ahead of the marker. `leadPushes` defaults to 3. At zero each route point finishes fading in as its incoming push begins. Branch layers start `layerSeconds` apart (default 0.08). The initial state and its lead are already present at time zero. All these modes use a settled layout, so random access works at any frame.
+
+Choose [live expansion](SHOTS.md#live-expansion) to have new positions emerge from their parents, repel one another and settle over time. Try `"reveal": {"type": "live", "leadPushes": 2, "nodesPerSecond": 150, "settleSeconds": 1.55}` with replay motion. The take caches the simulation so frame selection and resume still work. The winning path stays anchored.
 
 Choose `look.palette` of `harbor` (default), `aurora`, `signal`, `voltage` or `laser`. The last three default to `shading: "flat"` and `glow: 0.08`. The others use `lit` and 1. Optional `look.colors` accepts `#RRGGBB` overrides for `background`, `haze`, `reachable`, `dead`, `unknown`, `completed`, `ahead`, `alternative` and `alternative2`. Adjust `edgeOpacity` and `glow` from 0 to 3 or `nodeScale` from 0.25 to 2. Use `deadEdgeOpacity` to override the multiplier on links touching a loss. `nodeOpacity` and `deadOpacity` scale ordinary and losing node alpha independently (0–1, default 1). Set `look.route` to `trail` (completed and remaining pushes in separate colors), `full` (all in the completed color) or `hidden`.
 

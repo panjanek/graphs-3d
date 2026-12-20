@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "scene": {
+    "version": 1,
+    "game": {"type": "sokoban", "level": "levels/hard.txt", "puzzle": 352},
+    "graph": {"type": "solution-neighborhood", "maxNodes": 100000, "deadEnds": "terminal", "radius": 3},
+    "layout": {"type": "force", "seed": 11, "iterations": 400, "routeSpacing": 0.88}
+  },
+  "duration": 15,
+  "fps": 60,
+  "motion": {"type": "replay", "start": 1.35, "end": 12.95, "walkWeight": 1, "pushWeight": 7},
+  "reveal": {
+    "type": "live",
+    "leadPushes": 2,
+    "layerSeconds": 0.2,
+    "nodesPerSecond": 150,
+    "fadeSeconds": 0.23,
+    "settleSeconds": 1.55
+  },
+  "camera": {"type": "orbit", "yawDeg": -5, "pitchDeg": 18, "margin": 0.04},
+  "look": {
+    "palette": "signal",
+    "route": "full",
+    "nodeScale": 1.62,
+    "edgeOpacity": 2.45,
+    "deadEdgeOpacity": 2.15,
+    "nodeOpacity": 0.93,
+    "deadOpacity": 0.88,
+    "sampling": "branches",
+    "crossLinkOpacity": 0.54,
+    "colors": {"reachable": "#1B5EDB", "unknown": "#1857D8"}
+  }
+}

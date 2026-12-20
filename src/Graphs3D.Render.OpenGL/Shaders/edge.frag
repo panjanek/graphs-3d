@@ -20,7 +20,7 @@ void main() {
         float halo=0.36*glowAmount*exp(-dist/max(0.1,2.45*width));
         vec3 glow=routeColor(rank);
         float fade=closeView!=0 ? clamp(fog*2.7,0.0,1.0) : 1;
-        color=vec4(flatStyle!=0 ? glow : mix(glow,vec3(1,.93,.70),0.45*exp(-dist/width)),max(core,halo)*fade);
+        color=vec4(flatStyle!=0 ? glow : mix(glow,vec3(1,.93,.70),0.45*exp(-dist/width)),max(core,halo)*fade*linkAlpha);
     } else {
         vec3 ink=kind==-2 ? deadColor : (kind==-1 ? reachableColor : unknownColor);
         if (flatStyle==0) ink=mix(ink,vec3(.55,.65,.82),.25);

@@ -48,7 +48,7 @@ public sealed partial record Scene
 
     // Work on the unsampled scene once, before upload. Keep the point and
     // birth arrays in place when only thinning or fading cross-links.
-    internal (Scene Scene, float[]? Births) SampleBranches(GraphStyle style, float[]? births)
+    internal (Scene Scene, float[]? Births) SampleBranches(GraphStyle style, float[]? births, List<int>? originalIds = null)
     {
         if (style.NodeFraction == 1 && style.LinkFraction == 1 && style.CrossLinkOpacity == 1)
             return (this, births);
@@ -81,6 +81,6 @@ public sealed partial record Scene
 
         return map == null
             ? (this with { Links = SelectedLinks().ToArray() }, births)
-            : Compact(map, births, SelectedLinks());
+            : Compact(map, births, SelectedLinks(), originalIds);
     }
 }

@@ -13,7 +13,8 @@ internal readonly record struct TakeFrame(double Time, FrameView View, ReplaySam
 
 /// <summary>Camera and replay samples at absolute frame indices, independent of resolution and selection.</summary>
 internal sealed record TakePlan(int Version, string Key, int Fps, TakeFrame[] Frames, float[]? Births,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AlternativePath[]? Alternatives = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AlternativePath[]? Alternatives = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LiveExpansion? Live = null)
 {
     private const int CurrentVersion = 3;
     private static readonly JsonSerializerOptions Json = new(Recipe.Json)
@@ -46,7 +47,8 @@ internal sealed record TakePlan(int Version, string Key, int Fps, TakeFrame[] Fr
                 using var stream = File.OpenRead(path);
                 var cached = JsonSerializer.Deserialize<TakePlan>(stream, Json);
                 if (cached?.Version == CurrentVersion && cached.Key == key && cached.Fps == recipe.Fps &&
-                    cached.Frames?.Length == recipe.Count && (recipe.Alternatives == null || cached.Alternatives != null))
+                    cached.Frames?.Length == recipe.Count && (recipe.Alternatives == null || cached.Alternatives != null) &&
+                    (recipe.Growth?.Live == null || cached.Live != null))
                 {
                     output.WriteLine($"Loaded take {path}");
                     return (cached, hash);
@@ -61,9 +63,9 @@ internal sealed record TakePlan(int Version, string Key, int Fps, TakeFrame[] Fr
             if (directed.Nodes.Count != scene.Points.Length || !directed.Route.SequenceEqual(scene.Route))
                 throw new InvalidDataException("Cached scene no longer matches the game graph. Use --rebake.");
         }
+        var growth = recipe.Growth?.Bake(recipe, scene, replay, token, directed);
         var plan = new TakePlan(CurrentVersion, key, recipe.Fps, Build(recipe, scene, replay, token),
-            recipe.Growth?.Bake(recipe, scene, replay, token, directed),
-            recipe.Alternatives?.Find(recipe.Game, directed!, token));
+            growth?.Births, recipe.Alternatives?.Find(recipe.Game, directed!, token), growth?.Live);
         Export.WriteFile(directory, name, stream => JsonSerializer.Serialize(stream, plan, Json));
         string fingerprint = HashFile(path);
         Export.WriteFile(directory, Path.GetFileName(checksum), stream => stream.Write(Encoding.ASCII.GetBytes(fingerprint)));

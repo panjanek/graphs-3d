@@ -24,6 +24,7 @@ public sealed class StillRenderer : IDisposable
     private readonly Storage route;
     private readonly Storage births;
     private readonly List<(Storage Points, int Length, Vector3 Color)> alternatives = [];
+    private readonly Playback? playback;
     private readonly GraphStyle style;
     private readonly float fadeSeconds;
     private readonly bool growing;
@@ -34,10 +35,16 @@ public sealed class StillRenderer : IDisposable
     private SKBitmap? pixels, frame;
 
     public StillRenderer(Scene scene, GraphStyle? style = null, float[]? birthTimes = null, float fadeSeconds = 0,
-        RenderStats? stats = null, Culling culling = Culling.Auto, int[][]? alternativePaths = null)
+        RenderStats? stats = null, Culling culling = Culling.Auto, int[][]? alternativePaths = null,
+        LiveExpansion? live = null)
     {
         this.stats = stats;
         this.style = style ?? GraphStyle.Harbor;
+        if (live != null)
+        {
+            if (birthTimes == null) throw new ArgumentException("Live expansion requires discovery times.");
+            playback = new Playback(live);
+        }
         // Copy only the fork interiors and shared endpoints before sampling.
         // Keeping these separate leaves the context selection and camera intact.
         if (alternativePaths != null)
@@ -46,11 +53,13 @@ public sealed class StillRenderer : IDisposable
                 var data = path.Select(id => new Vector4(scene.Points[id].Xyz, birthTimes?[id] ?? 0)).ToArray();
                 var color = alternatives.Count == 0 ? this.style.Alternative : this.style.Alternative2;
                 alternatives.Add((Storage.Upload(data), data.Length, color));
+                playback?.Add(alternatives[^1].Points, data.Length, path, true);
             }
         long start = Stopwatch.GetTimestamp();
+        List<int>? originalIds = live != null && this.style.NodeFraction < 1 ? [] : null;
         (scene, birthTimes) = this.style.PreserveBranches
-            ? scene.SampleBranches(this.style, birthTimes)
-            : scene.SampleLinks(this.style.LinkFraction).SampleNodes(this.style.NodeFraction, birthTimes);
+            ? scene.SampleBranches(this.style, birthTimes, originalIds)
+            : scene.SampleLinks(this.style.LinkFraction).SampleNodes(this.style.NodeFraction, birthTimes, originalIds);
         if (stats != null)
         {
             stats.SamplingMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
@@ -65,10 +74,12 @@ public sealed class StillRenderer : IDisposable
         links = Storage.Upload(PackedLinks.Encode(scene.Points.Length, scene.Links));
         route = Storage.Upload(scene.Route);
         births = Storage.Upload(birthTimes ?? Array.Empty<float>());
+        playback?.Add(points, scene.Points.Length, originalIds, false);
+        edges.Set("live", live == null ? 0 : 1);
         if (stats != null)
         {
             stats.DrawBufferBytes = points.Bytes + links.Bytes + route.Bytes + births.Bytes
-                + alternatives.Sum(a => a.Points.Bytes);
+                + alternatives.Sum(a => a.Points.Bytes) + (playback?.Bytes ?? 0);
             stats.AlternativeSegments = alternatives.Select(a => a.Length - 1).ToArray();
             stats.RouteNodes = scene.Route.Length;
             stats.UploadedLinks = scene.Links.Length;
@@ -140,6 +151,11 @@ public sealed class StillRenderer : IDisposable
         using var timer = stats == null ? null : new GpuClock();
         GL.Viewport(0, 0, w, h);
         GL.BindVertexArray(vao);
+        if (playback != null)
+        {
+            playback.Apply(options.Time, births);
+            timer?.Mark("live");
+        }
         points.Bind(0);
         links.Bind(1);
         births.Bind(2);
@@ -275,10 +291,47 @@ public sealed class StillRenderer : IDisposable
         route.Dispose();
         visibility?.Dispose();
         births.Dispose();
+        playback?.Dispose();
         foreach (var path in alternatives) path.Points.Dispose();
         sky.Dispose();
         edges.Dispose();
         nodes.Dispose();
+    }
+
+    // Interpolate before visibility filtering. Culling and all drawing passes
+    // then see identical positions, including any independently sampled forks.
+    private sealed class Playback(LiveExpansion motion) : IDisposable
+    {
+        private readonly GpuProgram program = new("live.comp");
+        private readonly List<(Storage Points, Storage Track, int Count, bool Overlay)> buffers = [];
+        public long Bytes => buffers.Sum(b => (long)b.Track.Bytes);
+
+        public void Add(Storage points, int count, IReadOnlyList<int>? originalIds, bool overlay) =>
+            buffers.Add((points, motion.Upload(originalIds), count, overlay));
+
+        public void Apply(float time, Storage births)
+        {
+            program.Use();
+            program.Set("time", time);
+            program.Set("settle", motion.SettleSeconds);
+            program.Set("knots", LiveExpansion.Knots);
+            births.Bind(2);
+            foreach (var (points, track, count, overlay) in buffers)
+            {
+                points.Bind(0);
+                track.Bind(1);
+                program.Set("count", count);
+                program.Set("overlay", overlay ? 1 : 0);
+                GL.DispatchCompute((count + 127) / 128, 1, 1);
+            }
+            GL.MemoryBarrier(MemoryBarrierFlags.ShaderStorageBarrierBit);
+        }
+
+        public void Dispose()
+        {
+            foreach (var b in buffers) b.Track.Dispose();
+            program.Dispose();
+        }
     }
 
     private sealed class Framebuffer : IDisposable

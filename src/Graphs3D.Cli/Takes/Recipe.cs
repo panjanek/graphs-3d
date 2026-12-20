@@ -76,7 +76,7 @@ internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, in
         }
 
         if (growth?.LeadPushes != null && motion == null)
-            throw new InvalidDataException("An along-route reveal requires replay motion.");
+            throw new InvalidDataException("An along-route or live reveal requires replay motion.");
         var c = Required(take, "camera");
         if (c.ValueKind != JsonValueKind.Object) throw new InvalidDataException("camera must be an object.");
         string cameraType = Type(c, "follow", "orbit", "rail");

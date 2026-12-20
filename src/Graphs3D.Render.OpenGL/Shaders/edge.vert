@@ -6,6 +6,7 @@ flat out int kind;
 flat out float linkAlpha;
 out float rank;
 uniform int highlight;
+uniform int live;
 uniform float crossLinkOpacity;
 void main() {
     ivec2 pair = alternativeLength>0 ? ivec2(gl_InstanceID, gl_InstanceID+1)
@@ -21,7 +22,10 @@ void main() {
     if (alternativeLength>0 || (pathLength>0 && min(from.w,to.w)>0 && abs(from.w-to.w)==1)) kind=1;
     if ((kind==1) != (highlight==1)) { gl_Position=vec4(0,0,2,1); return; }
     // Grow from the older endpoint, even if the cached link is sorted by ID.
-    if (growing!=0) {
+    if (live!=0) {
+        // Moving endpoints already grow out of the parent. Keep links attached.
+        linkAlpha*=min(first,second);
+    } else if (growing!=0) {
         if (birth(pair.x)<=birth(pair.y)) to=mix(from,to,second);
         else from=mix(to,from,first);
     }

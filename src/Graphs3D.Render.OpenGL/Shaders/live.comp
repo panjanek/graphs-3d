@@ -1,0 +1,31 @@
+#version 450 core
+layout(local_size_x=128) in;
+layout(std430,binding=0) buffer Nodes { vec4 points[]; };
+layout(std430,binding=1) readonly buffer Tracks { float xyz[]; };
+layout(std430,binding=2) readonly buffer BirthTimes { float births[]; };
+uniform int count, knots, overlay;
+uniform float time, settle;
+
+vec3 at(int i) {
+    return vec3(xyz[3*i],xyz[3*i+1],xyz[3*i+2]);
+}
+
+void main() {
+    int id=int(gl_GlobalInvocationID.x);
+    if(id>=count) return;
+    float start=overlay!=0 ? points[id].w : births[id];
+    float age=(time-start)/settle;
+    int first=id*knots, last=first+knots-1;
+    // Every seek overwrites the previous pose, including backward jumps.
+    if(age<=0 || age>=1) {
+        points[id].xyz=at(age<=0 ? first : last);
+        return;
+    }
+    float u=age*float(knots-1);
+    int i=min(last-1,first+int(u));
+    float t=u-float(i-first);
+    vec3 a=at(max(i-1,first)), b=at(i), c=at(i+1), d=at(min(i+2,last));
+    // Catmull-Rom with zero terminal velocity at the cached position.
+    vec3 v=.5*(c-a), w=i+1==last ? vec3(0) : .5*(d-b);
+    points[id].xyz=b+(c-b)*t*t*(3-2*t)+t*(1-t)*((1-t)*v-t*w);
+}

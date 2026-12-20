@@ -32,7 +32,7 @@ public sealed partial record Scene(Vector4[] Points, Link[] Links, int[] Route)
     // Both endpoints of each link are stored in ID order, but links are
     // emitted in expansion order. A retained losing leaf may have a lower
     // ID than its surviving parent after other losing states are clipped.
-    private IEnumerable<(int Parent, int Child)> DiscoverBranches()
+    internal IEnumerable<(int Parent, int Child)> DiscoverBranches()
     {
         var seen = new bool[Points.Length];
         foreach (int i in Route) seen[i] = true;
@@ -71,17 +71,18 @@ public sealed partial record Scene(Vector4[] Points, Link[] Links, int[] Route)
         return map;
     }
 
-    internal (Scene Scene, float[]? Births) SampleNodes(float fraction, float[]? births)
+    internal (Scene Scene, float[]? Births) SampleNodes(float fraction, float[]? births, List<int>? originalIds = null)
     {
         if (fraction == 1) return (this, births);
         var map = ProtectRoute();
         uint threshold = (uint)(fraction * 4294967296d);
         for (int i = 0; i < map.Length; i++)
             if (NodeHash(i) < threshold) map[i] = 0;
-        return Compact(map, births, Links);
+        return Compact(map, births, Links, originalIds);
     }
 
-    private (Scene Scene, float[]? Births) Compact(int[] map, float[]? births, IEnumerable<Link> selected)
+    private (Scene Scene, float[]? Births) Compact(int[] map, float[]? births, IEnumerable<Link> selected,
+        List<int>? originalIds)
     {
         int n = 0;
         for (int i = 0; i < map.Length; i++)
@@ -91,12 +92,32 @@ public sealed partial record Scene(Vector4[] Points, Link[] Links, int[] Route)
         for (int i = 0; i < map.Length; i++)
         {
             if (map[i] < 0) continue;
+            originalIds?.Add(i);
             points[map[i]] = Points[i];
             if (remaining != null) remaining[map[i]] = births![i];
         }
         var links = selected.Where(l => map[l.A] >= 0 && map[l.B] >= 0)
             .Select(l => new Link(map[l.A], map[l.B])).ToArray();
         return (new Scene(points, links, Route.Select(i => map[i]).ToArray()), remaining);
+    }
+
+    internal (int[] Offsets, int[] Indices) Adjacency()
+    {
+        var offsets = new int[Points.Length + 1];
+        foreach (var (a, b) in Links)
+        {
+            offsets[a + 1]++;
+            offsets[b + 1]++;
+        }
+        for (int i = 1; i < offsets.Length; i++) offsets[i] += offsets[i - 1];
+        var cursor = (int[])offsets.Clone();
+        var indices = new int[Links.Length * 2];
+        foreach (var (a, b) in Links)
+        {
+            indices[cursor[a]++] = b;
+            indices[cursor[b]++] = a;
+        }
+        return (offsets, indices);
     }
 
     private static uint NodeHash(int id) => (uint)id * 0x9E3779B9u;

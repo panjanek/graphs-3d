@@ -141,7 +141,7 @@ public class Phase4Tests
         var recipe = Recipe.Load(Write(Growth));
         var (scene, replay) = Prepare(recipe);
         var graph = recipe.Scene.BuildGraph(recipe.Game, replay, default);
-        var times = recipe.Growth!.Bake(recipe, scene, replay, default);
+        var times = recipe.Growth!.Bake(recipe, scene, replay, default).Births;
         Assert.That(times[0], Is.LessThan(0));
         Assert.That(times.Skip(1).Min(), Is.Positive);
         Assert.That(times.Max(), Is.EqualTo(8f).Within(.001));
@@ -151,7 +151,7 @@ public class Phase4Tests
             Assert.That(graph.Edges.Any(edge => edge.To == i && times[edge.From] < times[i]), Is.True);
         Assert.That(times, Is.Not.Ordered);
         var discovery = recipe.Growth with { BreadthFirst = false };
-        Assert.That(discovery.Bake(recipe, scene, replay, default), Is.Ordered);
+        Assert.That(discovery.Bake(recipe, scene, replay, default).Births, Is.Ordered);
     }
 
     [Test]

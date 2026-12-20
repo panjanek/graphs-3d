@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "scene": {
+    "version": 1,
+    "game": {"type": "sokoban", "level": "levels/hard.txt", "puzzle": 352},
+    "graph": {"type": "solution-neighborhood", "maxNodes": 100000, "deadEnds": "terminal", "radius": 3},
+    "layout": {"type": "force", "seed": 11, "iterations": 400, "routeSpacing": 0.88}
+  },
+  "duration": 15,
+  "fps": 60,
+  "motion": {"type": "replay", "start": 1.35, "end": 12.95, "walkWeight": 1, "pushWeight": 7},
+  "reveal": {
+    "type": "live",
+    "leadPushes": 2,
+    "layerSeconds": 0.2,
+    "nodesPerSecond": 150,
+    "fadeSeconds": 0.23,
+    "settleSeconds": 1.55
+  },
+  "camera": {
+    "type": "follow",
+    "lock": "soft",
+    "smoothSeconds": 2.4,
+    "safeFrame": 0.45,
+    "distance": {"keys": [[0,6.6],[3.3,10],[7.2,8.7],[10,12],[11.8,13],[14.9,22]], "ease": "spline"},
+    "yawDeg": {"keys": [[0,8],[4,-6],[7,-29],[10,-6],[14.85,44]], "ease": "spline"},
+    "pitchDeg": {"keys": [[0,6],[4,21],[8,1],[11,-17],[14.85,-6]], "ease": "spline"},
+    "fovDeg": 46
+  },
+  "look": {
+    "palette": "signal",
+    "route": "full",
+    "nodeScale": 1.35,
+    "edgeOpacity": 2.45,
+    "deadEdgeOpacity": 1.58,
+    "nodeOpacity": 0.66,
+    "deadOpacity": 0.88,
+    "sampling": "branches",
+    "crossLinkOpacity": 0.54,
+    "colors": {"reachable": "#1B5EDB", "unknown": "#1857D8"}
+  },
+  "board": {"type": "replay", "corner": "bottom-right", "widthFraction": 0.165, "marginFraction": 0.04}
+}

@@ -25,6 +25,7 @@ public class GpuScaleTests
             CompareCulling(GraphStyle.Signal with { NodeOpacity = .25f, DeadOpacity = .7f });
             CheckCrossLinkFade();
             CheckAlternatives();
+            CheckLiveSeeks();
             CompareDenseFallback();
         }
         finally { GLFWProvider.CheckForMainThread = check; }
@@ -191,6 +192,36 @@ public class GpuScaleTests
         var hidden = late with { ShowRoute = false };
         Assert.That(direct.Draw(hidden).Bytes, Is.EqualTo(plain.Draw(hidden).Bytes));
         Assert.That(direct.Draw(late).Bytes, Is.EqualTo(pixels));
+    }
+
+    private static void CheckLiveSeeks()
+    {
+        var scene = new Scene(
+            [new(-2, -1, 0, 1), new(0, -1, 0, 2), new(2, -1, 0, 3),
+             new(-1, 0, 0, -1), new(0, 0, 0, -1), new(1, 0, 0, -1), new(-1, 1, 0, -2)],
+            [new(0, 1), new(1, 2), new(0, 3), new(2, 5), new(3, 4), new(4, 5), new(3, 6)], [0, 1, 2]);
+        var live = LiveExpansion.Bake(scene, [0, .35, .6], 1, .1f, .15f, 0, 1, 1, 4, default, out var times);
+        int[][] paths = [[0, 3, 4, 5, 2]];
+        var options = new StillOptions(480, 270, 1, FollowDistance: 5, ShowMarker: false,
+            View: new FrameView(new(0, 0, 5), Vector3.Zero, 0, 45), Time: .55f);
+        foreach (bool branches in new[] { false, true })
+        {
+            // Drop the fork interior from context. Node 5 changes draw ID,
+            // and its motion must remain aligned with the separate overlay.
+            var style = GraphStyle.Signal with { PreserveBranches = branches, NodeFraction = 0 };
+            using var direct = new StillRenderer(scene, style, times, .1f, culling: Culling.Off,
+                alternativePaths: paths, live: live);
+            using var culled = new StillRenderer(scene, style, times, .1f, culling: Culling.On,
+                alternativePaths: paths, live: live);
+            using var rest = new StillRenderer(scene, style, times, .1f, alternativePaths: paths);
+            var mid = direct.Draw(options).Bytes;
+            Assert.That(mid.AsSpan().SequenceEqual(rest.Draw(options).Bytes), Is.False);
+            var end = options with { Time = 3 };
+            Assert.That(direct.Draw(end).Bytes.AsSpan().SequenceEqual(rest.Draw(end).Bytes), Is.True);
+            Assert.That(culled.Draw(end).Bytes.AsSpan().SequenceEqual(rest.Draw(end).Bytes), Is.True);
+            Assert.That(culled.Draw(options).Bytes.AsSpan().SequenceEqual(mid), Is.True);
+            Assert.That(direct.Draw(options).Bytes.AsSpan().SequenceEqual(mid), Is.True);
+        }
     }
 
     private static void CompareDenseFallback()

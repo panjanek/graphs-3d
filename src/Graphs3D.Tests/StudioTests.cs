@@ -156,7 +156,7 @@ public class StudioTests
         var replay = Solve(recipe);
         var scene = Scene.Prepare(recipe.Scene.BuildGraph(recipe.Game, replay, default), 11);
         var clock = new ReplayClock(recipe.Game, replay, .3, 3.5, 1, 5);
-        var times = recipe.Growth!.Bake(recipe, scene, replay, default);
+        var times = recipe.Growth!.Bake(recipe, scene, replay, default).Births;
         var (origin, layer) = scene.RouteBranches();
         Assert.That(layer.Max(), Is.Positive);
         for (int i = 0; i < times.Length; i++)
@@ -167,8 +167,49 @@ public class StudioTests
             if (sample.Pushing)
                 Assert.That(times[scene.Route[sample.Push + 1]] + .2, Is.LessThanOrEqualTo(frame.Time + 1e-5));
         }
-        var early = (recipe.Growth with { LeadPushes = 2 }).Bake(recipe, scene, replay, default);
+        var early = (recipe.Growth with { LeadPushes = 2 }).Bake(recipe, scene, replay, default).Births;
         Assert.That(early[scene.Route[4]], Is.EqualTo(times[scene.Route[2]]));
+    }
+
+    [Test]
+    public void LiveCheckpointsRoundTripAndPreserveTheReplayAndCamera()
+    {
+        var plain = Load();
+        var recipe = Load(Shot.Replace("\"along-route\"", "\"live\",\"settleSeconds\":1.4,\"nodesPerSecond\":30"));
+        Assert.That(recipe.Scene.Key(recipe.Game), Is.EqualTo(plain.Scene.Key(plain.Game)));
+        var replay = Solve(recipe);
+        var scene = Scene.Prepare(recipe.Scene.BuildGraph(recipe.Game, replay, default), 11);
+        var file = Path.Combine(dir, "live.scene");
+        SceneCache.Save(file, scene, replay);
+        var (plan, hash) = TakePlan.LoadOrBake(recipe, scene, replay, file, false, TextWriter.Null, default);
+        Assert.That(plan.Frames, Is.EqualTo(TakePlan.Build(plain, scene, replay)));
+        Assert.That(plan.Live!.SettleSeconds, Is.EqualTo(1.4f));
+        foreach (var frame in plan.Frames.Where(f => f.Replay.Pushing))
+            Assert.That(plan.Births![scene.Route[frame.Replay.Push + 1]] + .2,
+                Is.LessThanOrEqualTo(frame.Time + 1e-5));
+        var output = new StringWriter();
+        var cached = TakePlan.LoadOrBake(recipe, scene, replay, file, false, output, default);
+        Assert.That(output.ToString(), Does.Contain("Loaded take"));
+        Assert.That(cached.Fingerprint, Is.EqualTo(hash));
+        Assert.That(cached.Plan.Live!.Checkpoints, Is.EqualTo(plan.Live.Checkpoints));
+        Assert.That(cached.Plan.Births, Is.EqualTo(plan.Births));
+    }
+
+    [TestCase("\"live\",\"nodesPerSecond\":0")]
+    [TestCase("\"live\",\"settleSeconds\":0")]
+    [TestCase("\"live\",\"fraction\":1")]
+    [TestCase("\"along-route\",\"nodesPerSecond\":100")]
+    public void RejectsInvalidLiveOptions(string fields) =>
+        Assert.Throws<InvalidDataException>(() => Load(Shot.Replace("\"along-route\"", fields)));
+
+    [Test]
+    public void LiveRequiresReplayEvenForOrbit()
+    {
+        var text = """
+            {"version":1,"duration":2,"scene":{"version":1,"game":{"type":"sokoban","level":"online45"}},
+            "camera":{"type":"orbit"},"reveal":{"type":"live"}}
+            """;
+        Assert.Throws<InvalidDataException>(() => Load(text));
     }
 
     [Test]
