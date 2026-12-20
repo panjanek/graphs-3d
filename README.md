@@ -2,6 +2,16 @@
 Visualising various graphs in 3D with OpenGL and shaders
 Video: https://www.youtube.com/watch?v=R3RS3uwOxDk
 
+## Sokoban CLI
+
+The [standalone .NET 10 CLI](src/Graphs3D.Cli/README.md) solves levels, verifies every walk
+and push, and exports a directed position graph for future flybys. It runs without a GPU.
+
+```powershell
+dotnet run -c Release --project src/Graphs3D.Cli -- solve online45 --out runs/online45
+```
+
+The original OpenGL explorer remains in `src/Graphs3D.sln`.
 
 ## Shots
 
