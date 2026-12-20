@@ -8,6 +8,20 @@ public sealed record Replay(string Moves, IReadOnlyList<Position> Positions)
     public int Pushes => Positions.Count - 1;
     public int Walks => Moves.Length - Pushes;
 
+    /// <summary>Actual player cell immediately after a push, or the starting square for zero.</summary>
+    public int PlayerAt(SokobanGame game, int push)
+    {
+        if (push < 0 || push > Pushes) throw new ArgumentOutOfRangeException(nameof(push));
+        int player = game.Player;
+        foreach (char step in Moves)
+        {
+            if (push == 0) break;
+            player = game.Neighbor(player, Direction.All.IndexOf(char.ToUpperInvariant(step)));
+            if (char.IsUpper(step)) push--;
+        }
+        return player;
+    }
+
     public static Replay FromPushes(SokobanGame game, IEnumerable<Push> moves)
     {
         var text = new StringBuilder();

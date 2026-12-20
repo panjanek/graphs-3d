@@ -67,7 +67,7 @@ internal static class Export
         WriteFile(directory, "report.txt", stream => stream.Write(Encoding.UTF8.GetBytes(report)));
     }
 
-    private static void WriteFile(string directory, string name, Action<Stream> write)
+    internal static void WriteFile(string directory, string name, Action<Stream> write)
     {
         string path = Path.Combine(directory, name);
         string temporary = Path.Combine(directory, Path.GetRandomFileName());

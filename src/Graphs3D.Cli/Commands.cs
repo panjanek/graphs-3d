@@ -8,6 +8,7 @@ public static class Commands
 {
     private const string Usage = """
         g3d list
+        g3d render <level-id|map.txt> --out image.png    See 'g3d render --help' for options.
         g3d solve <level-id|map.txt> [--mode auto|optimal] [--max-expanded N]
                                      [--out DIR [--max-nodes N]]
 
@@ -34,8 +35,9 @@ public static class Commands
                 return 0;
             }
 
+            if (args[0] == "render") return RenderCommand.Run(args, output, token);
             if (args.Length < 2 || args[0] != "solve" || args[1].StartsWith('-'))
-                throw new ArgumentException("Expected 'list' or 'solve <level-id|map.txt>'. See 'g3d --help'.");
+                throw new ArgumentException("Expected 'list', 'solve' or 'render'. See 'g3d --help'.");
 
             var mode = SolveMode.Auto;
             int maxExpanded = 500_000, maxNodes = 10_000;
@@ -93,7 +95,8 @@ public static class Commands
             error.WriteLine("Cancelled.");
             return 130;
         }
-        catch (Exception ex) when (ex is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException
+            or InvalidOperationException or DllNotFoundException)
         {
             error.WriteLine($"g3d: {ex.Message}");
             return 1;

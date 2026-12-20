@@ -1,0 +1,57 @@
+#version 450 core
+layout(local_size_x = 128) in;
+layout(std430,binding=0) readonly buffer InputPoints { vec4 point[]; };
+layout(std430,binding=1) writeonly buffer OutputPoints { vec4 result[]; };
+layout(std430,binding=2) buffer Velocities { vec4 velocity[]; };
+layout(std430,binding=3) readonly buffer Offsets { int start[]; };
+layout(std430,binding=4) readonly buffer Adjacency { int adjacent[]; };
+layout(std430,binding=5) buffer Heads { uint head[]; };
+layout(std430,binding=6) buffer Next { uint link[]; };
+uniform int count, mask, buildGrid;
+uniform float cool;
+const float cellWidth = 2.15;
+
+uint bucket(ivec3 cell) {
+    uvec3 h = uvec3(cell) * uvec3(73856093u,19349663u,83492791u);
+    return (h.x ^ h.y ^ h.z) & uint(mask);
+}
+
+void main() {
+    int i = int(gl_GlobalInvocationID.x);
+    if (i >= count) return;
+    vec3 p = point[i].xyz;
+    ivec3 cell = ivec3(floor(p / cellWidth));
+    if (buildGrid != 0) {
+        // Zero is the end of a list. Indices in the grid are one-based.
+        link[i] = atomicExchange(head[bucket(cell)], uint(i + 1));
+        return;
+    }
+    vec3 spring = vec3(0);
+    for (int k = start[i]; k < start[i+1]; ++k) {
+        vec3 delta = point[adjacent[k]].xyz - p;
+        spring += delta * (1.0 - 0.90 / max(0.001,length(delta)));
+    }
+    vec3 repulsion = vec3(0);
+    for (int z=-1; z<=1; ++z)
+    for (int y=-1; y<=1; ++y)
+    for (int x=-1; x<=1; ++x) {
+        ivec3 neighbor = cell + ivec3(x,y,z);
+        for (uint j=head[bucket(neighbor)]; j!=0; j=link[j-1]) {
+            if (int(j)-1 == i) continue;
+            vec3 q = point[j-1].xyz;
+            vec3 d = p - q;
+            float r2 = dot(d,d);
+            // Hash collisions must not apply the same force more than once.
+            if (r2 >= cellWidth*cellWidth || ivec3(floor(q / cellWidth)) != neighbor) continue;
+            float inv = inversesqrt(r2 + 0.022);
+            repulsion += d * (inv*inv*inv - 0.10);
+        }
+    }
+    float degree = float(start[i+1] - start[i]);
+    float stepSize = mix(0.11,0.015,smoothstep(0.55,1.0,cool));
+    vec3 f = spring + repulsion * 0.235;
+    vec3 v = velocity[i].xyz * 0.74 + f * (stepSize / sqrt(max(1.0,degree)));
+    v *= min(1.0, 0.32 / max(length(v),0.0001));
+    result[i] = vec4(p + v, point[i].w);
+    velocity[i] = vec4(v,0);
+}

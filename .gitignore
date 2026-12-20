@@ -8,6 +8,7 @@
 ## Get latest from https://github.com/github/gitignore/blob/main/Dotnet.gitignore
 
 # Build results
+.g3d/
 [Dd]ebug/
 [Dd]ebugPublic/
 [Rr]elease/

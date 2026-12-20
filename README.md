@@ -4,12 +4,18 @@ Video: https://www.youtube.com/watch?v=R3RS3uwOxDk
 
 ## Sokoban CLI
 
-The [standalone .NET 10 CLI](src/Graphs3D.Cli/README.md) solves levels, verifies every walk
-and push, and exports a directed position graph for future flybys. It runs without a GPU.
+The [standalone .NET 10 CLI](src/Graphs3D.Cli/README.md) solves levels and exports directed
+graphs on the CPU. Its `render` command uses OpenGL 4.5 to produce a PNG with a highlighted
+solution and the matching board. Reuse the cached layout to explore different camera angles.
 
 ```powershell
 dotnet run -c Release --project src/Graphs3D.Cli -- solve online45 --out runs/online45
+dotnet run -c Release --project src/Graphs3D.Cli -- render online45 --seed 31 --push 8 --yaw 22 --pitch -18 --out runs/phase2/online45-overview.png
 ```
+
+| Online 45 · push 8 | Classic 1 · push 45 |
+|---|---|
+| ![Complete Online 45 graph](img/cli/online45-overview.png) | ![Following the Classic 1 solution](img/cli/classic1-follow.png) |
 
 The original OpenGL explorer remains in `src/Graphs3D.sln`.
 

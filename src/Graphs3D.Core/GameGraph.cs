@@ -16,7 +16,8 @@ public static class GraphBuilder
 {
     public static GameGraph<TState, TMove> Build<TState, TMove>(
         IGame<TState, TMove> game, Func<TState, bool> isGoal, int maxNodes,
-        IReadOnlyList<TState>? route = null, CancellationToken cancellationToken = default)
+        IReadOnlyList<TState>? route = null, CancellationToken cancellationToken = default,
+        bool expandFromRoute = false)
         where TState : notnull
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxNodes, 1);
@@ -44,6 +45,12 @@ public static class GraphBuilder
         }
 
         Add(game.Initial, 0);
+        // A camera following the solution needs side branches at late pushes too.
+        // Seed the entire route as the first breadth-first frontier for this view.
+        if (expandFromRoute)
+            foreach (var state in route)
+                if (!ids.ContainsKey(state)) Add(state, int.MaxValue);
+
         for (int i = 0; i < nodes.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -59,7 +66,7 @@ public static class GraphBuilder
                             nodes[i] = node with { HasOmittedMoves = true };
                         continue;
                     }
-                    id = Add(target, node.Depth + 1);
+                    id = Add(target, expandFromRoute ? int.MaxValue : node.Depth + 1);
                 }
                 edges.Add(new(i, id, move));
                 incoming[id].Add(i);
@@ -71,6 +78,25 @@ public static class GraphBuilder
         for (int i = 1; i < routeIds.Length; i++)
             if (!incoming[routeIds[i]].Contains(routeIds[i - 1]))
                 throw new ArgumentException($"Missing directed move at route index {i}.", nameof(route));
+
+        if (expandFromRoute)
+        {
+            // Discovery order is now distance from the route. Depth still means
+            // shortest directed distance from the root within the exported graph.
+            var offsets = new int[nodes.Count + 1];
+            foreach (var edge in edges) offsets[edge.From + 1]++;
+            for (int i = 1; i < offsets.Length; i++) offsets[i] += offsets[i - 1];
+            var queue = new Queue<int>();
+            queue.Enqueue(0);
+            while (queue.TryDequeue(out int id))
+                for (int e = offsets[id]; e < offsets[id + 1]; e++)
+                {
+                    int child = edges[e].To;
+                    if (nodes[child].Depth != int.MaxValue) continue;
+                    nodes[child] = nodes[child] with { Depth = nodes[id].Depth + 1 };
+                    queue.Enqueue(child);
+                }
+        }
 
         // Known wins take precedence over missing branches. A closed component
         // with no path to either kind of seed is provably unable to reach a goal.

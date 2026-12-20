@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="Graphs3D.Core/Graphs3D.Core.csproj" />
+  <Project Path="Graphs3D.Render.OpenGL/Graphs3D.Render.OpenGL.csproj" />
   <Project Path="Graphs3D.Cli/Graphs3D.Cli.csproj" />
   <Project Path="Graphs3D.Tests/Graphs3D.Tests.csproj" />
 </Solution>

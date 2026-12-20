@@ -8,6 +8,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Graphs3D.Tests" />
     <ProjectReference Include="../Graphs3D.Core/Graphs3D.Core.csproj" />
+    <ProjectReference Include="../Graphs3D.Render.OpenGL/Graphs3D.Render.OpenGL.csproj" />
   </ItemGroup>
 </Project>

@@ -1,6 +1,6 @@
 # g3d · Sokoban CLI
 
-Phase 1 solves Sokoban and exports the data needed for a future 3D renderer. The CLI has its own solution and requires the .NET 10 SDK to build. It embeds the GUI's 13 maps. No WPF, OpenGL context or GPU is required.
+The CLI has a separate .NET 10 solution and embeds the GUI's 13 maps. `list`, `solve` and the tests run on the CPU. `render` creates a single PNG using an OpenGL 4.5 core context in a hidden window. It needs a graphics driver and desktop session. Tested on Windows with Intel Arc. The original GUI is independent.
 
 ## Run from the repository root
 
@@ -14,10 +14,54 @@ For repeated runs, publish once. The framework-dependent executable uses the ins
 
 ```powershell
 dotnet publish src/Graphs3D.Cli -c Release -o artifacts/g3d
+.\artifacts\g3d\g3d.exe render online45 --out runs/online45.png
 .\artifacts\g3d\g3d.exe solve classic1 --mode optimal --out runs/classic1 --max-nodes 100000
 .\artifacts\g3d\g3d.exe solve classic2
 .\artifacts\g3d\g3d.exe solve src/Graphs3D/maps/sokoban-test1.txt --max-expanded 1000
 ```
+
+## Render a still
+
+`g3d render <level-id|map.txt> --out image.png` solves the map in auto mode, builds a graph around the solution, settles the layout on the GPU and writes a PNG. It requires a verified solution. You can run it directly without a previous `solve` export. Motion and multi-frame recipes are planned for a later phase.
+
+| Scene | Overview | Follow |
+|---|---|---|
+| `online45` · all 79 positions · pushes 8 and 12 of 14 | ![Online 45 overview](../../img/cli/online45-overview.png) | ![Online 45 follow](../../img/cli/online45-follow.png) |
+| `classic1` · 10,000 positions · push 45 of 103 | ![Classic 1 overview](../../img/cli/classic1-overview.png) | ![Classic 1 follow](../../img/cli/classic1-follow.png) |
+| `classic1` · 100,000 positions · same push | ![Classic 1 overview at higher density](../../img/cli/classic1-overview-100k.png) | ![Classic 1 follow at higher density](../../img/cli/classic1-follow-100k.png) |
+
+The open ring marks the start and the turquoise diamond marks the goal. The white marker follows the chosen solution. Gold shows completed pushes and orange shows the rest. The renderer draws this route over the other branches. Teal positions can reach a win, coral positions cannot, and blue ones have an unknown outcome in the partial graph. The board shows the actual player square and crates immediately after the selected push. A check mark indicates a parked crate. The first one in `classic1` appears at push 45.
+
+Generate full HD versions of the previews above with the published CLI. The committed examples are 960 × 540.
+
+```powershell
+.\artifacts\g3d\g3d.exe render online45 --seed 31 --push 8 --yaw 22 --pitch -18 --out runs/phase2/online45-overview.png
+.\artifacts\g3d\g3d.exe render online45 --seed 31 --push 12 --view follow --yaw 22 --pitch -23 --distance 5.2 --out runs/phase2/online45-follow.png
+.\artifacts\g3d\g3d.exe render classic1 --push 45 --pitch 12 --yaw -10 --out runs/phase2/classic1-overview.png
+.\artifacts\g3d\g3d.exe render classic1 --push 45 --view follow --yaw -25 --pitch 18 --out runs/phase2/classic1-follow.png
+.\artifacts\g3d\g3d.exe render classic1 --max-nodes 100000 --push 45 --pitch 15 --out runs/phase2/classic1-overview-100k.png
+.\artifacts\g3d\g3d.exe render classic1 --max-nodes 100000 --push 45 --view follow --yaw -30 --pitch 12 --distance 7 --out runs/phase2/classic1-follow-100k.png
+```
+
+| Option | Default | Behavior |
+|---|---|---|
+| `--push N` | 0 | Choose an arrival on the solution. Zero shows the initial board. |
+| `--view overview` or `--view follow` | overview | Fit the whole graph with space for the board, or point the camera at the selected node. |
+| `--yaw Y --pitch P` | 0, 0 | Degrees around the target. Positive pitch places the camera above it. Y is the world up axis. |
+| `--distance D` | 5 | Eye distance in layout units, for follow only. |
+| `--no-route`, `--no-board` | Both visible | Hide the route highlight and markers or the board independently. |
+| `--width W --height H` | 1920 × 1080 | Final dimensions in pixels. |
+| `--ss N` | 2 | Supersample each axis by 1 or 2. At 2, the graph renders at twice the width and height before downsampling. The board is drawn at output size. |
+| `--max-nodes N` | 10000 | Set the graph budget, including the complete route. The CLI accepts up to 1,000,000. Actual capacity depends on the map, memory and GPU. |
+| `--seed N --iterations N` | 11, 400 | Set the initial spatial scatter and number of layout iterations. |
+| `--cache DIR` | `.g3d` beside the PNG | Share the same layout between output directories. |
+| `--rebake` | Off | Rebuild and replace the matching scene. |
+
+**Graph selection.** The renderer grows branches breadth-first from all solution positions so there is context near late pushes even under a small budget. Each edge represents a legal push. Opposite moves share a single drawn link and spring. The complete `online45` graph has 158 directed moves and 136 visible links. The 3D layout uses connections and repulsion, independent of board coordinates.
+
+**Continuity.** The binary `.scene` cache holds the replay, route IDs, positions, color categories and links. Its key covers the map, node budget, seed, iteration count and cache version. Camera, push, overlays and image size can vary without re-solving or moving the nodes. Keep the scene file with the shoot for exact layout continuity. GPU summation order can vary between fresh bakes. A damaged file can be replaced with `--rebake`.
+
+## Solve and export
 
 `solve` accepts a level ID from `list` or a path to a map. Without `--out` it prints a report and skips graph construction.
 
@@ -67,4 +111,5 @@ A node's `goal` is `reachable` if a directed path leads to any solved node. If t
 - [Game contract](../Graphs3D.Core/IGame.cs) and [graph builder](../Graphs3D.Core/GameGraph.cs) use typed states and moves without a graphics dependency.
 - [Sokoban rules](../Graphs3D.Core/Sokoban/SokobanGame.cs) generate one edge per legal push. [Search](../Graphs3D.Core/Sokoban/SokobanSolver.cs) uses a priority queue, best costs per state and deterministic ties. [Bounds](../Graphs3D.Core/Sokoban/PushBounds.cs) combine reverse push distances, minimum-cost matching and deadlock checks.
 - [Replay](../Graphs3D.Core/Sokoban/Replay.cs) reconstructs shortest walks between the chosen pushes, then verifies each action from the original player square.
+- [Render command](RenderCommand.cs) and [scene cache](SceneCache.cs) connect the solver to the [OpenGL renderer](../Graphs3D.Render.OpenGL). The [compute shader](../Graphs3D.Render.OpenGL/Shaders/layout.comp) uses a spatial hash grid for local repulsion. [SokobanBoard](../Graphs3D.Render.OpenGL/SokobanBoard.cs) paints the replay through a separate board overlay interface.
 - [Tests](../Graphs3D.Tests) pin the solution sequences and cross-check minimum pushes against complete, unpruned graphs for all seven two-crate maps.

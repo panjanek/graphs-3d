@@ -30,6 +30,16 @@ public class CommandTests
     [TestCase("solve test1 --mode fast")]
     [TestCase("solve test1 --mode auto --mode optimal")]
     [TestCase("solve test1 --max-expand 3")]
+    [TestCase("render")]
+    [TestCase("render online45")]
+    [TestCase("render online45 --out shot.jpg")]
+    [TestCase("render online45 --out shot.png --view orbit")]
+    [TestCase("render online45 --out shot.png --ss 0")]
+    [TestCase("render online45 --out shot.png --distance 4")]
+    [TestCase("render online45 --out shot.png --pitch NaN")]
+    [TestCase("render online45 --out shot.png --no-board --no-board")]
+    [TestCase("render online45 --out shot.png --max-nodes 14")]
+    [TestCase("render online45 --out shot.png --push 15")]
     public void InvalidInputPrintsAnError(string command)
     {
         var result = Run(command.Split(' '));
