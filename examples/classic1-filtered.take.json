@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "scene": {
+    "version": 1,
+    "game": {"type": "sokoban", "level": "classic1"},
+    "graph": {"type": "solution-neighborhood", "maxNodes": 100000, "radius": 7, "deadEnds": "terminal"},
+    "layout": {"type": "force", "seed": 11, "iterations": 400, "routeSpacing": 0.75}
+  },
+  "duration": 72,
+  "fps": 60,
+  "motion": {"type": "replay", "start": 0.65, "end": 71.05, "walkWeight": 1, "pushWeight": 5},
+  "camera": {
+    "type": "follow",
+    "lock": "soft",
+    "smoothSeconds": 2.4,
+    "safeFrame": 0.48,
+    "distance": 9,
+    "yawDeg": {"keys": [[0,-24],[36,24],[72,-16]], "ease": "spline"},
+    "pitchDeg": 14,
+    "fovDeg": 46
+  },
+  "look": {
+    "palette": "signal",
+    "route": "full",
+    "nodeOpacity": 0.38,
+    "deadOpacity": 0.88,
+    "edgeOpacity": 0.78,
+    "deadEdgeOpacity": 1.55,
+    "nodeFraction": 0.45,
+    "linkFraction": 0.75
+  },
+  "board": {"type": "replay", "widthFraction": 0.21, "marginFraction": 0.04}
+}

@@ -15,6 +15,8 @@ uniform int growing;
 uniform float frameTime, fadeSeconds;
 uniform vec3 backgroundColor, hazeColor, reachableColor, deadColor, unknownColor, completedColor, aheadColor;
 uniform float edgeOpacity, glowAmount, nodeScale;
+uniform float nodeOpacity, deadOpacity, deadEdgeOpacity;
+uniform int flatStyle;
 
 float growth(int id) {
     if (growing==0) return 1.0;

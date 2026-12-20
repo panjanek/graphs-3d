@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "scene": {
+    "version": 1,
+    "game": {"type": "sokoban", "level": "classic1"},
+    "graph": {"type": "solution-neighborhood", "maxNodes": 100000, "radius": 2, "deadEnds": "terminal"},
+    "layout": {"type": "force", "seed": 11, "iterations": 400, "routeSpacing": 0.6}
+  },
+  "duration": 16,
+  "fps": 60,
+  "camera": {
+    "type": "rail",
+    "fovDeg": 44,
+    "keys": [
+      {"t": 0, "anchor": "graph.center", "offset": [-30,6,20], "lookOffset": [-28,1,1]},
+      {"t": 4, "anchor": "graph.center", "offset": [-26,9,29], "lookOffset": [-20,-1,-1]},
+      {"t": 8, "anchor": "graph.center", "offset": [-16,11,49], "lookOffset": [-12,0,0]},
+      {"t": 12, "anchor": "graph.center", "offset": [-1,15,54], "lookOffset": [-3,0,0]},
+      {"t": 16, "anchor": "graph.center", "offset": [14,18,55], "lookOffset": [0,0,0]}
+    ]
+  },
+  "look": {"palette": "signal", "nodeScale": 1.35, "route": "full", "edgeOpacity": 1.45},
+  "motion": {"type": "replay", "start": 0.65, "end": 14.5, "pushWeight": 5, "walkWeight": 1},
+  "reveal": {"type": "along-route", "leadPushes": 4, "layerSeconds": 0.12, "fadeSeconds": 0.42}
+}

@@ -20,7 +20,9 @@ public class GpuScaleTests
             using var context = new OffscreenContext();
             CompareScan();
             CompareForces();
+            CheckRouteSpacing();
             CompareCulling();
+            CompareCulling(GraphStyle.Signal with { NodeOpacity = .25f, DeadOpacity = .7f });
             CompareDenseFallback();
         }
         finally { GLFWProvider.CheckForMainThread = check; }
@@ -82,7 +84,19 @@ public class GpuScaleTests
         }
     }
 
-    private static void CompareCulling()
+    private static void CheckRouteSpacing()
+    {
+        const int n = 40;
+        var graph = new GameGraph<int, int>(Enumerable.Range(0, n).Select(i =>
+            new GraphNode<int>(i, i, false, Reachability.Reachable)).ToArray(),
+            Enumerable.Range(1, n - 1).Select(i => new Edge<int>(i - 1, i, i)).ToArray(),
+            Enumerable.Range(0, n).ToArray());
+        var scene = ForceLayout.Bake(graph, 11, 80, routeSpacing: 1.25f);
+        Assert.That(scene.Points.All(p => float.IsFinite(p.Length)), Is.True);
+        Assert.That(scene.Points[^1].X - scene.Points[0].X, Is.GreaterThan(n));
+    }
+
+    private static void CompareCulling(GraphStyle? style = null)
     {
         // Empty background, a link crossing the view with neither endpoint
         // visible, a near-plane crossing and a partial final workgroup.
@@ -93,13 +107,14 @@ public class GpuScaleTests
         points[65538] = new(10, .4f, 0, -1);
         points[65539] = new(0, .35f, 6, 0);
         points[65540] = new(.4f, .35f, 0, 0);
+        points[65541] = new(.4f, .35f, -.3f, -2);
         var links = Enumerable.Range(3, 500).Select(i => new Link(i, i + 1)).ToList();
         links.AddRange([new(0, 1), new(2, 65538), new(65539, 65540)]);
         var scene = new Scene(points, links.ToArray(), [0, 1]);
         var births = Enumerable.Repeat(.2f, points.Length).ToArray();
         var stats = new RenderStats();
-        using var direct = new StillRenderer(scene, birthTimes: births, fadeSeconds: .5f, culling: Culling.Off);
-        using var compact = new StillRenderer(scene, birthTimes: births, fadeSeconds: .5f, stats: stats, culling: Culling.On);
+        using var direct = new StillRenderer(scene, style, birthTimes: births, fadeSeconds: .5f, culling: Culling.Off);
+        using var compact = new StillRenderer(scene, style, birthTimes: births, fadeSeconds: .5f, stats: stats, culling: Culling.On);
         foreach (float time in new[] { 0f, .45f, 1f })
         foreach (bool route in new[] { false, true })
         {

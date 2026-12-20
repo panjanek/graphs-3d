@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "scene": {
+    "version": 1,
+    "game": {"type": "sokoban", "level": "levels/hard.txt", "puzzle": 530},
+    "graph": {"type": "solution-neighborhood", "maxNodes": 100000, "radius": 99, "deadEnds": "terminal"},
+    "layout": {"type": "force", "seed": 11, "iterations": 400, "routeSpacing": 0.8}
+  },
+  "duration": 12,
+  "fps": 60,
+  "camera": {"type": "orbit", "yawDeg": {"keys": [[0,-35],[12,325]]}, "pitchDeg": 14, "fovDeg": 42, "margin": 0.04},
+  "look": {"palette": "signal", "route": "full", "nodeScale": 1.35, "edgeOpacity": 1.3}
+}

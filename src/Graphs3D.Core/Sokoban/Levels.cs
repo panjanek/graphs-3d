@@ -24,6 +24,45 @@ public static class Levels
         return Parse(reader.ReadToEnd());
     }
 
+    /// <summary>Read a numeric heading from an ASCII collection (plain or semicolon-prefixed).</summary>
+    public static SokobanGame LoadPuzzle(string file, int puzzle)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(puzzle);
+        bool reading = false, found = false;
+        var rows = new List<string>();
+        int x = -1, y = -1;
+        foreach (var line in File.ReadLines(file))
+        {
+            string label = line.Trim();
+            if (label.StartsWith(';')) label = label[1..].Trim();
+            if (int.TryParse(label, NumberStyles.None, CultureInfo.InvariantCulture, out int id))
+            {
+                reading = id == puzzle;
+                if (reading && found) throw new InvalidDataException($"Duplicate puzzle {puzzle}.");
+                found |= reading;
+                continue;
+            }
+            if (!reading) continue;
+            if (label == "~" || label.Length == 0) { reading = false; continue; }
+            var row = line.ToCharArray();
+            for (int col = 0; col < row.Length; col++)
+            {
+                if (row[col] is '@' or '+')
+                {
+                    if (x != -1) throw new InvalidDataException($"Multiple players in puzzle {puzzle}.");
+                    (x, y) = (col, rows.Count);
+                }
+                row[col] = row[col] switch
+                {
+                    '@' or '-' or '_' => ' ', '+' => '.', '$' => '*', '*' => '+', _ => row[col]
+                };
+            }
+            rows.Add(new string(row));
+        }
+        if (!found || x < 0) throw new InvalidDataException($"Missing puzzle {puzzle} or its player in {file}.");
+        return Parse($"{x},{y}\n" + string.Join('\n', rows));
+    }
+
     /// <summary>Read the GUI's zero-based x,y header and map alphabet, preserving leading spaces.</summary>
     public static SokobanGame Parse(string text)
     {

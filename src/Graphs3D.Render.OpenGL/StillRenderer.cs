@@ -37,7 +37,8 @@ public sealed class StillRenderer : IDisposable
     {
         this.stats = stats;
         this.style = style ?? GraphStyle.Harbor;
-        this.scene = scene = scene.SampleLinks(this.style.LinkFraction);
+        (scene, birthTimes) = scene.SampleLinks(this.style.LinkFraction).SampleNodes(this.style.NodeFraction, birthTimes);
+        this.scene = scene;
         this.fadeSeconds = fadeSeconds;
         this.culling = culling;
         growing = birthTimes != null;
@@ -50,6 +51,7 @@ public sealed class StillRenderer : IDisposable
             stats.DrawBufferBytes = points.Bytes + links.Bytes + route.Bytes + births.Bytes;
             stats.RouteNodes = scene.Route.Length;
             stats.UploadedLinks = scene.Links.Length;
+            stats.UploadedNodes = scene.Points.Length;
             stats.CullingMode = culling.ToString();
         }
         foreach (var shader in new[] { sky, nodes, edges })
@@ -145,6 +147,8 @@ public sealed class StillRenderer : IDisposable
             // Keep the solution readable through the surrounding graph. Its spheres
             // still occlude one another according to their actual surface depth.
             GL.Clear(ClearBufferMask.DepthBufferBit);
+            if (pass == 0 && (style.NodeOpacity < 1 || style.DeadOpacity < 1))
+                GL.DepthMask(false);
             nodes.Use();
             nodes.Set("highlight", pass);
             if (pass == 0 && cull) GL.DrawArraysIndirect(PrimitiveType.Triangles, IntPtr.Zero);

@@ -16,9 +16,18 @@ public static class ForceLayout
     }
 
     public static Scene Bake<TState, TMove>(GameGraph<TState, TMove> graph, int seed, int iterations,
-        CancellationToken token = default, RenderStats? stats = null)
+        CancellationToken token = default, RenderStats? stats = null, float routeSpacing = 0)
     {
         var scene = Scene.Prepare(graph, seed);
+        int[]? origins = null;
+        if (routeSpacing > 0)
+        {
+            origins = scene.RouteBranches().Origin;
+            float middle = (scene.Route.Length - 1) * .5f;
+            // Shift whole branches together and preserve the seeded local scatter.
+            var shifts = scene.Route.Select((id, i) => (i - middle) * routeSpacing - scene.Points[id].X).ToArray();
+            for (int i = 0; i < origins.Length; i++) scene.Points[i].X += shifts[origins[i]];
+        }
         int count = scene.Points.Length;
         var offsets = new int[count + 1];
         foreach (var (a, b) in scene.Links)
@@ -37,6 +46,7 @@ public static class ForceLayout
 
         using var grid = new GpuProgram("layout.comp");
         using var points = Storage.Upload(scene.Points);
+        using var anchors = origins == null ? null : Storage.Upload(origins);
         using var velocities = Storage.Allocate(points.Bytes);
         velocities.Clear();
         using var starts = Storage.Upload(offsets);
@@ -51,7 +61,7 @@ public static class ForceLayout
         {
             stats.Bins = buckets;
             stats.LayoutBufferBytes = 3L * points.Bytes + starts.Bytes + neighbors.Bytes
-                + bins.Bytes + scan.ScratchBytes + peaks.Bytes;
+                + bins.Bytes + scan.ScratchBytes + peaks.Bytes + (anchors?.Bytes ?? 0);
         }
 
         grid.Use();
@@ -59,6 +69,8 @@ public static class ForceLayout
         grid.Set("mask", buckets - 1);
         grid.Set("row", row);
         grid.Set("plane", plane);
+        grid.Set("routeSpacing", routeSpacing);
+        grid.Set("middle", (scene.Route.Length - 1) * .5f);
         velocities.Bind(2);
         starts.Bind(3);
         neighbors.Bind(4);
@@ -81,6 +93,7 @@ public static class ForceLayout
             scan.Run(bins, buckets);
             grid.Use();
             points.Bind(0);
+            anchors?.Bind(1);
             grid.Set("phase", 1);
             GL.DispatchCompute(groups, 1, 1);
             GL.MemoryBarrier(MemoryBarrierFlags.ShaderStorageBarrierBit);

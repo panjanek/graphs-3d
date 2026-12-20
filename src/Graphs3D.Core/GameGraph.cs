@@ -17,12 +17,16 @@ public static class GraphBuilder
     public static GameGraph<TState, TMove> Build<TState, TMove>(
         IGame<TState, TMove> game, Func<TState, bool> isGoal, int maxNodes,
         IReadOnlyList<TState>? route = null, CancellationToken cancellationToken = default,
-        bool expandFromRoute = false, int maxSideMoves = int.MaxValue, Func<TState, bool>? deadEnd = null)
+        bool expandFromRoute = false, int maxSideMoves = int.MaxValue, Func<TState, bool>? deadEnd = null,
+        int? radius = null, bool terminalLosses = false)
         where TState : notnull
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxNodes, 1);
         ArgumentOutOfRangeException.ThrowIfNegative(maxSideMoves);
         route ??= [];
+        if (radius < 0) throw new ArgumentOutOfRangeException(nameof(radius));
+        if ((radius.HasValue || terminalLosses) && (!expandFromRoute || route.Count == 0))
+            throw new ArgumentException("Route limits require a solution neighborhood.");
         if (route.Count > 0 && !EqualityComparer<TState>.Default.Equals(route[0], game.Initial))
             throw new ArgumentException("The route must begin at the initial position.", nameof(route));
 
@@ -50,8 +54,18 @@ public static class GraphBuilder
             foreach (var state in route)
                 if (!ids.ContainsKey(state)) Add(state, int.MaxValue);
 
+        // All solution states form layer zero. This is directed push distance
+        // from the closest solution state, independent of depth from the root.
+        int layer = 0, frontier = nodes.Count;
+        int boundary = radius == 0 ? 0 : int.MaxValue;
         for (int i = 0; i < nodes.Count; i++)
         {
+            if (i == frontier)
+            {
+                layer++;
+                frontier = nodes.Count;
+                if (layer == radius) boundary = i;
+            }
             cancellationToken.ThrowIfCancellationRequested();
             var node = nodes[i];
             if (game.IsTerminal(node.State)) continue;
@@ -65,7 +79,8 @@ public static class GraphBuilder
             {
                 if (!ids.TryGetValue(target, out int id))
                 {
-                    if ((nodes.Count + reserved.Count >= maxNodes || added >= maxSideMoves) && !reserved.Contains(target))
+                    if ((nodes.Count + reserved.Count >= maxNodes || added >= maxSideMoves || layer >= radius)
+                        && !reserved.Contains(target))
                     {
                         if (!nodes[i].HasOmittedMoves)
                             nodes[i] = node with { HasOmittedMoves = true };
@@ -93,6 +108,49 @@ public static class GraphBuilder
             if (!ParentsOf(routeIds[i]).Contains(routeIds[i - 1]))
                 throw new ArgumentException($"Missing directed move at route index {i}.", nameof(route));
 
+        // Omitted branches leave the result unknown unless there is a proof.
+        // Resolve reachability before clipping so closed losing components
+        // become leaves as well as positions caught by the cheap deadlock test.
+        MarkAncestors(Reachability.Reachable, n => isGoal(n.State));
+        MarkAncestors(Reachability.Unknown, n => n.HasOmittedMoves && deadEnd?.Invoke(n.State) != true);
+        if (terminalLosses)
+        {
+            if (routeIds.Any(i => nodes[i].Goal == Reachability.Unreachable))
+                throw new ArgumentException("Cannot clip a losing position on the supplied route.");
+            var keep = new bool[nodes.Count];
+            foreach (int id in routeIds) keep[id] = true;
+            int write = 0;
+            for (int i = 0; i < edges.Count; i++)
+            {
+                var edge = edges[i];
+                // Edges are in frontier order. A shared losing leaf can lose its
+                // shortest path when we trim a losing parent. The last layer
+                // may still link within the retained set, never add a new leaf.
+                if (nodes[edge.From].Goal == Reachability.Unreachable ||
+                    (edge.From >= boundary && !keep[edge.To]))
+                {
+                    if (!nodes[edge.From].HasOmittedMoves)
+                        nodes[edge.From] = nodes[edge.From] with { HasOmittedMoves = true };
+                    continue;
+                }
+                keep[edge.To] = true;
+                edges[write++] = edge;
+            }
+            edges.RemoveRange(write, edges.Count - write);
+            var map = new int[nodes.Count];
+            write = 0;
+            for (int i = 0; i < nodes.Count; i++)
+                if (keep[i])
+                {
+                    map[i] = write;
+                    nodes[write++] = nodes[i];
+                }
+            nodes.RemoveRange(write, nodes.Count - write);
+            for (int i = 0; i < edges.Count; i++)
+                edges[i] = edges[i] with { From = map[edges[i].From], To = map[edges[i].To] };
+            for (int i = 0; i < routeIds.Length; i++) routeIds[i] = map[routeIds[i]];
+        }
+
         if (expandFromRoute)
         {
             // Discovery order is now distance from the route. Depth still means
@@ -112,10 +170,6 @@ public static class GraphBuilder
                 }
         }
 
-        // Known wins take precedence over missing branches. A closed component
-        // with no path to either kind of seed is provably unable to reach a goal.
-        MarkAncestors(Reachability.Reachable, n => isGoal(n.State));
-        MarkAncestors(Reachability.Unknown, n => n.HasOmittedMoves && deadEnd?.Invoke(n.State) != true);
         return new(nodes, edges, routeIds);
 
         void MarkAncestors(Reachability label, Func<GraphNode<TState>, bool> seed)

@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "scene": {
+    "version": 1,
+    "game": {"type": "sokoban", "level": "classic2a"},
+    "graph": {"type": "solution-neighborhood", "maxNodes": 1000000, "radius": 7, "deadEnds": "terminal"},
+    "layout": {"type": "force", "seed": 11, "iterations": 400, "routeSpacing": 1.25}
+  },
+  "duration": 12,
+  "fps": 60,
+  "camera": {
+    "type": "rail",
+    "fovDeg": 42,
+    "keys": [
+      {"t": 0, "anchor": "graph.center", "offset": [-79,30,119], "lookOffset": [-12,0,0]},
+      {"t": 4, "anchor": "graph.center", "offset": [-42,12,72], "lookOffset": [-20,-4,0]},
+      {"t": 8, "anchor": "graph.center", "offset": [15,6,56], "lookOffset": [-10,-5,1]},
+      {"t": 12, "anchor": "graph.center", "offset": [58,36,126], "lookOffset": [7,-1,0]}
+    ]
+  },
+  "look": {
+    "palette": "signal",
+    "route": "full",
+    "nodeOpacity": 0.12,
+    "deadOpacity": 0.59,
+    "edgeOpacity": 0.43,
+    "deadEdgeOpacity": 0.75,
+    "nodeFraction": 0.31
+  }
+}

@@ -11,6 +11,8 @@ Two more shots use the same Classic 1 scene. The [growth shot](classic1-growth.t
 
 The [Classic 2a flyby](classic2a-1m.take.json) uses [one million positions](classic2a-1m.scene.json) and a fixed sample of side links. See [large graphs and GPU profiling](PERFORMANCE.md) for measurements and comparison commands.
 
+See [filming the winning path](SHOTS.md) for six more recipes, three saturated palettes, soft tracking, branch growth, translucent meshes and a survey of narrow passages in two level packs.
+
 ```powershell
 dotnet publish src/Graphs3D.Cli -c Release -o artifacts/g3d
 $g3d = ".\artifacts\g3d\g3d.exe"
@@ -71,10 +73,10 @@ Both files use `version: 1`. Unknown fields, duplicate keys and settings for the
 
 ### Scene
 
-- **Game** uses `type: "sokoban"` and `level` from `g3d list` or a [map file](../src/Graphs3D.Cli/README.md#map-format).
+- **Game** uses `type: "sokoban"` and `level` from `g3d list` or a [map file](../src/Graphs3D.Cli/README.md#map-format). Set `puzzle` to a numeric heading to read a [collection](SHOTS.md#level-packs).
 - **Solve** defaults to `auto`. For a proven minimum-push route use `{"type":"a-star","objective":"fewest-pushes"}`. Both accept `maxExpanded` (default 500000).
-- **Graph** uses `solution-neighborhood`. `maxNodes` includes the whole route. Optional `maxSideMoves` limits new side positions per expanded position, retaining links to existing positions. `deadEnds` defaults to `expand`. Use `one-step` to show a branch entering a dead square or frozen crate group and stop there.
-- **Layout** uses `force`. Set `seed` (11), `iterations` (400) and `edgeLength` (1, a uniform multiplier on settled coordinates). The scene key includes the map contents and these scene settings.
+- **Graph** uses `solution-neighborhood`. `maxNodes` includes the whole route. Optional `radius` limits the number of directed pushes from any solution state, with zero retaining only the route states. Omitting it allows unbounded depth within the budget. `maxSideMoves` limits new side positions per expanded position, retaining links to existing positions. `deadEnds` defaults to `expand`. Use `one-step` to stop at a dead square or frozen crate group. Use `terminal` to also trim outgoing moves from all other proven losses after reachability analysis.
+- **Layout** uses `force`. Set `seed` (11), `iterations` (400) and `edgeLength` (1, a uniform multiplier on settled coordinates). Optional `routeSpacing` (0–5, default 0) pulls successive solution states apart along X before scaling. The scene key includes the map contents and these scene settings.
 
 ### Time, movement and camera
 
@@ -82,7 +84,7 @@ Set `duration` in seconds and `fps` as an integer (default 30). Their product mu
 
 **Replay motion** divides the interval from `start` to `end` between all walks and pushes in the verified solution. A push takes `pushWeight / walkWeight` times as long as a walk. Walking moves only the player. During a push, the crate, player and marker use the same eased fraction. The marker stays on the straight graph edge and the arrival changes the board and node together.
 
-**Follow** requires replay motion. The camera looks at the exact marker. `smoothSeconds` sets the width of a centered smoothing window for the eye. Use zero to disable smoothing. `distance` controls the eye offset in world units.
+**Follow** requires replay motion. With `lock: "exact"` (default), the camera looks at the marker and smooths the eye over 0.45 seconds at distance 5. With `lock: "soft"`, the eye and target follow a smoothed path over 1.8 seconds at distance 7. Soft lock accepts `safeFrame` (0.05–0.75, default 0.5), the maximum marker displacement from center in units of half the screen height. Override either mode with `smoothSeconds` (zero disables smoothing) and `distance` in world units. The marker and board always follow the original replay.
 
 **Orbit** aims at the center of the settled bounds and fits the entire take once. `margin` is the fractional padding on each side. The camera stays at a constant radius even when the graph turns edge-on.
 
@@ -107,9 +109,11 @@ Set `t` in seconds to pin an arrival. The first and last times default to zero a
 
 `reveal.type` defaults to `all`. To animate expansion, choose `breadth-first` for shortest directed push depth or `discovery` for the order the scene builder added nodes. Set `fraction` to a nondecreasing scalar curve from 0 to 1. Zero retains the root. The camera fits the settled scene once. A new node scales up over `fadeSeconds` (default 0.3) while links extend from earlier endpoints. Allow this much time after the last key for the final branches to finish growing.
 
-Choose `look.palette` of `harbor` (default) or `aurora`. Optional `look.colors` accepts `#RRGGBB` overrides for `background`, `haze`, `reachable`, `dead`, `unknown`, `completed` and `ahead`. Adjust `edgeOpacity` and `glow` from 0 to 3 or `nodeScale` from 0.25 to 2. All three default to 1. Set `look.route` to `trail` (completed and remaining pushes in separate colors), `full` (all in the completed color) or `hidden`.
+Use `reveal.type: "along-route"` with replay motion to reveal the route just ahead of the marker. `leadPushes` defaults to 3. At zero each route point finishes fading in as its incoming push begins. Branch layers start `layerSeconds` apart (default 0.08). The initial state and its lead are already present at time zero. All these modes use a settled layout, so random access works at any frame.
 
-For dense views, `look.linkFraction` selects a fixed fraction of background links from 0 to 1 (default 1). The renderer keeps every link touching the solution, even at zero. All nodes and springs remain in the scene. The same link IDs survive at every frame and across takes using the same settings.
+Choose `look.palette` of `harbor` (default), `aurora`, `signal`, `voltage` or `laser`. The last three default to `shading: "flat"` and `glow: 0.08`. The others use `lit` and 1. Optional `look.colors` accepts `#RRGGBB` overrides for `background`, `haze`, `reachable`, `dead`, `unknown`, `completed` and `ahead`. Adjust `edgeOpacity` and `glow` from 0 to 3 or `nodeScale` from 0.25 to 2. Use `deadEdgeOpacity` to override the multiplier on links touching a loss. `nodeOpacity` and `deadOpacity` scale ordinary and losing node alpha independently (0–1, default 1). Set `look.route` to `trail` (completed and remaining pushes in separate colors), `full` (all in the completed color) or `hidden`.
+
+For dense views, `look.nodeFraction` and `look.linkFraction` independently sample background nodes and links from 0 to 1 (default 1). The renderer keeps the route, its immediate neighbors and every link touching the solution, even at zero. Links require both endpoints. All nodes and springs remain in the layout. The sample stays fixed across frames and takes using the same settings.
 
 The board defaults to `off`. A `replay` board accepts any of the four corners, `widthFraction` of frame width and `marginFraction` of frame height. Height is capped at 32% of the image.
 

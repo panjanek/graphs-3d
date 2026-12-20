@@ -34,6 +34,15 @@ public sealed class ReplayClock
         actions[^1] = new(replay.Moves.Length, pushes, player, player, false, 0);
     }
 
+    /// <summary>For each arrival, the time its incoming push starts. The root exists at zero.</summary>
+    public double[] PushStarts()
+    {
+        var starts = new double[actions[^1].Push + 1];
+        for (int i = 0; i < actions.Length; i++)
+            if (actions[i].Pushing) starts[actions[i].Push + 1] = times[i];
+        return starts;
+    }
+
     public ReplaySample At(double time)
     {
         // Treat round-off at a frame-aligned arrival as the start of the next action.

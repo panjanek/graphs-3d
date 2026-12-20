@@ -10,7 +10,7 @@ namespace Graphs3D.Cli.Takes;
 internal sealed record Motion(double Start, double End, double WalkWeight, double PushWeight);
 internal sealed record BoardSettings(string Corner, float Width, float Margin);
 internal sealed record CameraTrack(string Type, Curve Yaw, Curve Pitch, Curve Fov, Curve Distance,
-    double SmoothSeconds, float Margin, RailKey[]? Keys)
+    double SmoothSeconds, float Margin, RailKey[]? Keys, float? SafeFrame = null)
 {
     public bool Follow => Type == "follow";
 
@@ -73,10 +73,13 @@ internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, in
             motion = new(start, end, Get(m, "walkWeight", .001, 1000, 1), Get(m, "pushWeight", .001, 1000, 4.5));
         }
 
+        if (growth?.LeadPushes != null && motion == null)
+            throw new InvalidDataException("An along-route reveal requires replay motion.");
         var c = Required(take, "camera");
         if (c.ValueKind != JsonValueKind.Object) throw new InvalidDataException("camera must be an object.");
         string cameraType = Type(c, "follow", "orbit", "rail");
         RailKey[]? keys = null;
+        bool soft = false;
         if (cameraType == "rail")
         {
             Fields(c, "camera", "type", "spline", "pace", "keys", "fovDeg");
@@ -84,9 +87,11 @@ internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, in
         }
         else if (cameraType == "follow")
         {
-            Fields(c, "camera", "type", "target", "lock", "smoothSeconds", "distance", "yawDeg", "pitchDeg", "fovDeg");
+            Fields(c, "camera", "type", "target", "lock", "smoothSeconds", "distance", "yawDeg", "pitchDeg", "fovDeg", "safeFrame");
             Choice(c, "target", "marker");
-            Choice(c, "lock", "exact");
+            soft = Choice(c, "lock", "exact", "soft") == "soft";
+            if (!soft && c.TryGetProperty("safeFrame", out _))
+                throw new InvalidDataException("safeFrame requires a soft follow camera.");
             if (motion == null) throw new InvalidDataException("A follow camera requires replay motion.");
         }
         else
@@ -98,8 +103,9 @@ internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, in
         Curve Track(string name, double min, double max, double fallback) => c.TryGetProperty(name, out var value)
             ? Curve.Parse(value, name, duration, min, max) : Curve.Constant(fallback);
         var camera = new CameraTrack(cameraType, Track("yawDeg", -36000, 36000, 0), Track("pitchDeg", -90, 90, 0),
-            Track("fovDeg", 10, 120, 42), Track("distance", .5, 1000, 5),
-            Get(c, "smoothSeconds", 0, 10, .45), (float)Get(c, "margin", 0, .45, .08), keys);
+            Track("fovDeg", 10, 120, 42), Track("distance", .5, 1000, soft ? 7 : 5),
+            Get(c, "smoothSeconds", 0, 10, soft ? 1.8 : .45), (float)Get(c, "margin", 0, .45, .08), keys,
+            soft ? (float)Get(c, "safeFrame", .05, .75, .5) : null);
 
         string route = motion == null ? "full" : "trail";
         var style = GraphStyle.Harbor;
@@ -128,8 +134,16 @@ internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, in
 
     private static GraphStyle ReadStyle(JsonElement look)
     {
-        Fields(look, "look", "palette", "route", "colors", "edgeOpacity", "nodeScale", "glow", "linkFraction");
-        var style = Choice(look, "palette", "harbor", "aurora") == "harbor" ? GraphStyle.Harbor : GraphStyle.Aurora;
+        Fields(look, "look", "palette", "route", "colors", "edgeOpacity", "nodeScale", "glow", "linkFraction",
+            "shading", "nodeOpacity", "deadOpacity", "deadEdgeOpacity", "nodeFraction");
+        var style = Choice(look, "palette", "harbor", "aurora", "signal", "voltage", "laser") switch
+        {
+            "signal" => GraphStyle.Signal,
+            "voltage" => GraphStyle.Voltage,
+            "laser" => GraphStyle.Laser,
+            "aurora" => GraphStyle.Aurora,
+            _ => GraphStyle.Harbor
+        };
         if (look.TryGetProperty("colors", out var colors))
         {
             Fields(colors, "colors", "background", "haze", "reachable", "dead", "unknown", "completed", "ahead");
@@ -150,11 +164,17 @@ internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, in
                 Ahead = Color("ahead", style.Ahead)
             };
         }
+        float edgeOpacity = (float)Get(look, "edgeOpacity", 0, 3, 1);
         return style with
         {
-            EdgeOpacity = (float)Get(look, "edgeOpacity", 0, 3, 1),
+            Flat = look.TryGetProperty("shading", out _) ? Choice(look, "shading", "flat", "lit") == "flat" : style.Flat,
+            EdgeOpacity = edgeOpacity,
+            DeadEdgeOpacity = (float)Get(look, "deadEdgeOpacity", 0, 3, edgeOpacity),
+            NodeOpacity = (float)Get(look, "nodeOpacity", 0, 1, 1),
+            DeadOpacity = (float)Get(look, "deadOpacity", 0, 1, 1),
+            NodeFraction = (float)Get(look, "nodeFraction", 0, 1, 1),
             LinkFraction = (float)Get(look, "linkFraction", 0, 1, 1),
-            Glow = (float)Get(look, "glow", 0, 3, 1),
+            Glow = (float)Get(look, "glow", 0, 3, style.Glow),
             NodeScale = (float)Get(look, "nodeScale", .25, 2, 1)
         };
     }
@@ -164,11 +184,13 @@ internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, in
         Fields(scene, "scene", "version", "game", "solve", "graph", "layout");
         Version(scene);
         var g = Required(scene, "game");
-        Fields(g, "game", "type", "level");
+        Fields(g, "game", "type", "level", "puzzle");
         Type(g, "sokoban");
         string level = Text(Required(g, "level"), "level");
-        var game = Levels.Load(Levels.Names.Contains(level, StringComparer.OrdinalIgnoreCase)
-            ? level : Path.GetFullPath(level, directory));
+        var game = g.TryGetProperty("puzzle", out _)
+            ? Levels.LoadPuzzle(Path.GetFullPath(level, directory), Integer(g, "puzzle", 0, int.MaxValue, 0))
+            : Levels.Load(Levels.Names.Contains(level, StringComparer.OrdinalIgnoreCase)
+                ? level : Path.GetFullPath(level, directory));
         var settings = new SceneSettings();
         if (scene.TryGetProperty("solve", out var solve))
         {
@@ -181,19 +203,22 @@ internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, in
         }
         if (scene.TryGetProperty("graph", out var graph))
         {
-            Fields(graph, "graph", "type", "maxNodes", "maxSideMoves", "deadEnds");
+            Fields(graph, "graph", "type", "maxNodes", "maxSideMoves", "deadEnds", "radius");
             Type(graph, "solution-neighborhood");
+            string deadEnds = Choice(graph, "deadEnds", "expand", "one-step", "terminal");
             settings = settings with { MaxNodes = Integer(graph, "maxNodes", 1, 1000000, 10000),
                 MaxSideMoves = Integer(graph, "maxSideMoves", 0, int.MaxValue, int.MaxValue),
-                StopAtDeadlocks = Choice(graph, "deadEnds", "expand", "one-step") == "one-step" };
+                Radius = graph.TryGetProperty("radius", out _) ? Integer(graph, "radius", 0, 1000000, 0) : null,
+                StopAtDeadlocks = deadEnds == "one-step", TerminalLosses = deadEnds == "terminal" };
         }
         if (scene.TryGetProperty("layout", out var layout))
         {
-            Fields(layout, "layout", "type", "seed", "iterations", "edgeLength");
+            Fields(layout, "layout", "type", "seed", "iterations", "edgeLength", "routeSpacing");
             Type(layout, "force");
             settings = settings with { Seed = Integer(layout, "seed", 0, int.MaxValue, 11),
                 Iterations = Integer(layout, "iterations", 1, 10000, 400),
-                EdgeLength = (float)Get(layout, "edgeLength", .1, 10, 1) };
+                EdgeLength = (float)Get(layout, "edgeLength", .1, 10, 1),
+                RouteSpacing = (float)Get(layout, "routeSpacing", 0, 5, 0) };
         }
         return (game, settings);
     }
@@ -231,7 +256,7 @@ internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, in
             $"Unsupported {name} '{text}'. Expected {string.Join(" or ", allowed.Distinct())}.");
     }
 
-    private static int Integer(JsonElement o, string name, int min, int max, int fallback)
+    internal static int Integer(JsonElement o, string name, int min, int max, int fallback)
     {
         if (!o.TryGetProperty(name, out var value)) return fallback;
         return value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int n) && n >= min && n <= max

@@ -9,12 +9,14 @@ namespace Graphs3D.Cli;
 
 internal sealed record SceneSettings(int MaxNodes = 10000, int Seed = 11, int Iterations = 400,
     SolveMode Mode = SolveMode.Auto, int MaxExpanded = 500000, int MaxSideMoves = int.MaxValue,
-    bool StopAtDeadlocks = false, float EdgeLength = 1)
+    bool StopAtDeadlocks = false, float EdgeLength = 1, int? Radius = null,
+    bool TerminalLosses = false, float RouteSpacing = 0)
 {
     internal GameGraph<Position, Push> BuildGraph(SokobanGame game, Replay replay, CancellationToken token) =>
         GraphBuilder.Build(game, game.IsTerminal, MaxNodes, replay.Positions, token,
             expandFromRoute: true, maxSideMoves: MaxSideMoves,
-            deadEnd: StopAtDeadlocks ? game.CreateDeadlockTest() : null);
+            deadEnd: StopAtDeadlocks || TerminalLosses ? game.CreateDeadlockTest() : null,
+            radius: Radius, terminalLosses: TerminalLosses);
 
     internal string Key(SokobanGame game)
     {
@@ -22,6 +24,8 @@ internal sealed record SceneSettings(int MaxNodes = 10000, int Seed = 11, int It
         // Keep the original still-image caches usable as take inputs.
         if (this == new SceneSettings(MaxNodes, Seed, Iterations)) return key;
         string input = FormattableString.Invariant($"{key}|{Mode}|{MaxExpanded}|{MaxSideMoves}|{StopAtDeadlocks}|{EdgeLength:R}");
+        if (Radius.HasValue || TerminalLosses || RouteSpacing != 0)
+            input += FormattableString.Invariant($"|{Radius}|{TerminalLosses}|{RouteSpacing:R}");
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(input)));
     }
 }
@@ -82,7 +86,7 @@ internal sealed class SceneBuilder(SokobanGame game, SceneSettings settings, Tex
         output.WriteLine($"Built {graph.Nodes.Count} nodes, {graph.Edges.Count} directed edges in {timer.Elapsed.TotalSeconds:F2}s.");
         UseGpu();
         timer.Restart();
-        var scene = ForceLayout.Bake(graph, settings.Seed, settings.Iterations, token, stats?.Graphics);
+        var scene = ForceLayout.Bake(graph, settings.Seed, settings.Iterations, token, stats?.Graphics, settings.RouteSpacing);
         if (stats != null)
         {
             stats.Iterations = settings.Iterations;

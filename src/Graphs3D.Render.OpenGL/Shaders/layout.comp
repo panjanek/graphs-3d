@@ -1,6 +1,8 @@
 #version 450 core
 layout(local_size_x = 128) in;
 layout(std430,binding=0) buffer Points { vec4 point[]; };
+layout(std430,binding=1) readonly buffer Anchors { int origin[]; };
+uniform float routeSpacing, middle;
 layout(std430,binding=2) buffer Velocities { vec4 velocity[]; };
 layout(std430,binding=3) readonly buffer Offsets { int start[]; };
 layout(std430,binding=4) readonly buffer Adjacency { int adjacent[]; };
@@ -70,6 +72,11 @@ void main() {
     float degree = float(start[i+1] - start[i]);
     float stepSize = mix(0.11,0.015,smoothstep(0.55,1.0,cool));
     vec3 f = spring + repulsion * 0.235;
+    if (routeSpacing>0) {
+        float anchor=(float(origin[i])-middle)*routeSpacing;
+        // Bias progress along one axis. Keep the two transverse axes free.
+        f.x+=(anchor-p.x)*(point[i].w>0 ? 1.6 : 0.09);
+    }
     vec3 v = velocity[i].xyz * 0.74 + f * (stepSize / sqrt(max(1.0,degree)));
     v *= min(1.0, 0.32 / max(length(v),0.0001));
     velocity[i] = vec4(v,0);

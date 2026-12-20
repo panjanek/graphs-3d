@@ -88,7 +88,15 @@ internal sealed record TakePlan(int Version, string Key, int Fps, TakeFrame[] Fr
             {
                 target = scene.Marker(sample.Push, sample.EdgeFraction);
                 var drift = Vector3.Zero;
-                if (track.SmoothSeconds > 0)
+                float range = track.Distance.At(time);
+                if (track.SafeFrame is float safe)
+                {
+                    // Pan and aim together. The board and marker still use the
+                    // unsmoothed replay. Ease into the limit instead of hard clipping.
+                    target += SoftDrift(scene, clock!, time, track.SmoothSeconds,
+                        target, range, track.Fov.At(time), safe);
+                }
+                else if (track.SmoothSeconds > 0)
                 {
                     // Centered tent kernel. Only smooth the eye, never cut across
                     // a corner with the marker or change the arrival time.
@@ -100,7 +108,6 @@ internal sealed record TakePlan(int Version, string Key, int Fps, TakeFrame[] Fr
                     }
                     drift /= radius * radius;
                 }
-                float range = track.Distance.At(time);
                 // Keep the eye on its side of the target even on a long, rapid push.
                 if (drift.Length > .45f * range) drift *= .45f * range / drift.Length;
                 eye = target + offset * range + drift;
@@ -108,6 +115,26 @@ internal sealed record TakePlan(int Version, string Key, int Fps, TakeFrame[] Fr
             frames[i] = new(time, new FrameView(eye, target, yaw, track.Fov.At(time)), sample);
         }
         return frames;
+    }
+
+    private static Vector3 SoftDrift(Scene scene, ReplayClock clock, double t, double window,
+        Vector3 marker, float range, float fov, float safe)
+    {
+        if (window == 0) return Vector3.Zero;
+        const int radius = 32;
+        var drift = Vector3.Zero;
+        for (int j = 1 - radius; j < radius; j++)
+        {
+            var sample = clock.At(t + window * j / (2 * radius));
+            float weight = (1 + MathF.Cos(MathF.PI * j / radius)) * (.5f / radius);
+            drift += weight * (scene.Marker(sample.Push, sample.EdgeFraction) - marker);
+        }
+        // A ball of radius R about the sightline at distance D projects
+        // within R/sqrt(D²-R²). Also stay clear of near-camera fading.
+        float slope = safe * MathF.Tan(MathHelper.DegreesToRadians(fov * .5f));
+        float limit = range * Math.Min(.4f, slope / MathF.Sqrt(1 + slope * slope));
+        float ratio = drift.Length / limit;
+        return drift / MathF.Sqrt(MathF.Sqrt(1 + ratio * ratio * ratio * ratio));
     }
 
     private static Vector3 Offset(float yaw, float pitch)

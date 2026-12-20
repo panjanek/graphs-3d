@@ -11,6 +11,7 @@ public sealed class RenderStats
     public long DrawBufferBytes { get; internal set; }
     public int RouteNodes { get; internal set; }
     public int UploadedLinks { get; internal set; }
+    public int UploadedNodes { get; internal set; }
     public int Width { get; internal set; }
     public int Height { get; internal set; }
     public int SamplesPerAxis { get; internal set; }

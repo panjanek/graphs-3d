@@ -32,7 +32,7 @@ void main() {
             float edge = tag==pathLength && !marker ? delta.x+delta.y-2.25*r : d-1.58*r;
             ring=1.0-smoothstep(0.9*scale(),1.85*scale(),abs(edge));
         }
-        if (tag==pathLength && !marker) ink=vec3(.25,1,.88);
+        if (tag==pathLength && !marker && flatStyle==0) ink=vec3(.25,1,.88);
         gl_FragDepth=gl_FragCoord.z;
         color=vec4(ink, max(ring,halo)*fade*haloOpacity);
         return;
@@ -49,9 +49,18 @@ void main() {
     vec3 lit=ink*(0.23+.82*diffuse+0.46*edgeLight+0.35*fresnel)
              + vec3(.77,.90,1)*(.78*specular+.19*fresnel);
     if (tag>0) lit+=0.19*ink;
+    if (flatStyle!=0) {
+        // Keep saturation through the shadow, with just enough relief to read depth.
+        lit=ink*(0.68+0.38*diffuse+0.1*fresnel);
+        if (tag>0) lit=ink*(0.86+0.2*diffuse);
+    }
     if (marker) lit=mix(lit,vec3(.93,.99,1),.68);
     gl_FragDepth=1.0-nearPlane/(ray.z*hit);
-    if (tag<=0) lit=mix(sky(px/size+.5),lit,exp(-0.49*crowding));
+    if (tag<=0 && flatStyle==0) lit=mix(sky(px/size+.5),lit,exp(-0.49*crowding));
+    if (tag<=0 && (nodeOpacity<1 || deadOpacity<1)) {
+        color=vec4(lit,fade*(tag==-2 ? deadOpacity : nodeOpacity));
+        return;
+    }
     if (closeView!=0 && (tag>0 || center.z<distanceScale*.78)) {
         color=vec4(lit,fade);
     } else {

@@ -29,6 +29,54 @@ public sealed record Scene(Vector4[] Points, Link[] Links, int[] Route)
         return fraction == 0 ? start : Vector3.Lerp(start, Points[Route[push + 1]].Xyz, fraction);
     }
 
+    // Both endpoints of each link are stored in ID order, but links are
+    // emitted in expansion order. A retained losing leaf may have a lower
+    // ID than its surviving parent after other losing states are clipped.
+    public (int[] Origin, int[] Layer) RouteBranches()
+    {
+        var origin = new int[Points.Length];
+        var layer = new int[Points.Length];
+        Array.Fill(origin, -1);
+        for (int i = 0; i < Route.Length; i++) origin[Route[i]] = i;
+        foreach (var link in Links)
+        {
+            var (a, b) = link;
+            if (origin[a] < 0) (a, b) = (b, a);
+            if (origin[b] >= 0 || origin[a] < 0) continue;
+            origin[b] = origin[a];
+            layer[b] = layer[a] + 1;
+        }
+        if (origin.Contains(-1)) throw new InvalidDataException("Expected a route-first scene in discovery order.");
+        return (origin, layer);
+    }
+
+    // Select ordinary context by stable scene ID. The route and all immediate
+    // alternatives survive, including the red moves next to the path.
+    internal (Scene Scene, float[]? Births) SampleNodes(float fraction, float[]? births)
+    {
+        if (fraction == 1) return (this, births);
+        var map = new int[Points.Length];
+        Array.Fill(map, -1);
+        foreach (int i in Route) map[i] = 0;
+        foreach (var (a, b) in Links)
+            if (Points[a].W > 0 || Points[b].W > 0) map[a] = map[b] = 0;
+        int n = 0;
+        uint threshold = (uint)(fraction * 4294967296d);
+        for (int i = 0; i < map.Length; i++)
+            if (map[i] >= 0 || (uint)i * 0x9E3779B9u < threshold) map[i] = n++;
+        var points = new Vector4[n];
+        float[]? remaining = births == null ? null : new float[n];
+        for (int i = 0; i < map.Length; i++)
+        {
+            if (map[i] < 0) continue;
+            points[map[i]] = Points[i];
+            if (remaining != null) remaining[map[i]] = births![i];
+        }
+        var links = Links.Where(l => map[l.A] >= 0 && map[l.B] >= 0)
+            .Select(l => new Link(map[l.A], map[l.B])).ToArray();
+        return (new Scene(points, links, Route.Select(i => map[i]).ToArray()), remaining);
+    }
+
     // Sample once per take, before upload. Preserve all moves incident to the
     // solution, as well as every node, and leave the physical springs intact.
     internal Scene SampleLinks(float fraction)
