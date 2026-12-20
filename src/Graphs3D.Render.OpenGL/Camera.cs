@@ -4,13 +4,28 @@ namespace Graphs3D.Render.OpenGL;
 
 public sealed record StillOptions(int Width = 1920, int Height = 1080, int Samples = 2,
     float Yaw = 0, float Pitch = 0, float? FollowDistance = null, int Push = 0,
-    bool ShowRoute = true, bool ShowBoard = true);
+    bool ShowRoute = true, bool ShowBoard = true, FrameView? View = null,
+    float EdgeFraction = 0, bool ShowMarker = true, bool Trail = true);
+
+public readonly record struct FrameView(Vector3 Eye, Vector3 Target, float Yaw, float Fov);
 
 internal readonly record struct Camera(Vector3 Eye, Vector3 Right, Vector3 Up, Vector3 Forward,
     float Focal, float Distance)
 {
     internal static Camera Frame(Scene scene, StillOptions options, Vector2 inset = default)
     {
+        if (options.View is { } view)
+        {
+            var delta = view.Target - view.Eye;
+            var direction = delta.Normalized();
+            float heading = MathHelper.DegreesToRadians(view.Yaw);
+            // Project the unwrapped yaw's right axis onto the view plane. This
+            // stays continuous even at vertical pitch and while the eye lags.
+            var horizontal = new Vector3(MathF.Cos(heading), 0, -MathF.Sin(heading));
+            var vertical = Vector3.Cross(horizontal, direction).Normalized();
+            return new(view.Eye, Vector3.Cross(direction, vertical), vertical, direction,
+                .5f * options.Height / MathF.Tan(MathHelper.DegreesToRadians(view.Fov * .5f)), delta.Length);
+        }
         float yaw = MathHelper.DegreesToRadians(options.Yaw);
         float pitch = MathHelper.DegreesToRadians(options.Pitch);
         var right = new Vector3(MathF.Cos(yaw), 0, -MathF.Sin(yaw));
@@ -79,7 +94,9 @@ internal readonly record struct Camera(Vector3 Eye, Vector3 Right, Vector3 Up, V
         program.Set("focal", Focal);
         program.Set("distanceScale", Distance);
         program.Set("samples", (float)options.Samples);
-        program.Set("current", options.Push + 1);
+        program.Set("cursor", options.Trail ? options.Push + 1f + options.EdgeFraction : scene.Route.Length);
+        program.Set("markerVisible", options.ShowMarker ? 1 : 0);
+        program.Set("markerPosition", scene.Marker(options.Push, options.EdgeFraction));
         program.Set("pathLength", options.ShowRoute ? scene.Route.Length : 0);
         program.Set("density", Math.Clamp(MathF.Log10(scene.Points.Length / 150f) / 2, 0, 1));
         float crowding = options.FollowDistance.HasValue

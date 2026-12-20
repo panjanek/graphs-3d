@@ -62,6 +62,13 @@ public sealed class SokobanGame : IGame<Position, Push>
     internal Position Canonical(CellSet boxes, int player) => new(boxes, Reachable(boxes, player).First);
     public bool IsTerminal(Position state) => state.Boxes == Goals;
 
+    /// <summary>Recognize dead squares and frozen groups for one-step dead-end branches.</summary>
+    public Func<Position, bool> CreateDeadlockTest()
+    {
+        var bounds = new PushBounds(this);
+        return state => state.Boxes.Indices().Any(id => bounds.Deadlock(state.Boxes, id));
+    }
+
     private CellSet Reachable(CellSet boxes, int start)
     {
         Span<int> stack = Cells.Count <= 256 ? stackalloc int[Cells.Count] : new int[Cells.Count];

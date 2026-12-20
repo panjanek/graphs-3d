@@ -5,23 +5,27 @@ using SkiaSharp;
 namespace Graphs3D.Render.OpenGL;
 
 /// <summary>Paint at output resolution so supersampling and scene fog leave the board crisp.</summary>
-public sealed class SokobanBoard(SokobanGame game, Replay replay) : IBoardOverlay
+public sealed class SokobanBoard(SokobanGame game, Replay replay, ReplaySample? sample = null,
+    string corner = "bottom-left", float widthFraction = .244f, float marginFraction = .043f) : IBoardOverlay
 {
     private readonly int columns = game.Rows.Max(row => row.Length);
     private readonly int rows = game.Rows.Count;
 
     private float Tile(int width, int height) =>
-        Math.Min(width * .244f / (columns + .9f), height * .32f / (rows + .9f));
+        Math.Min(width * widthFraction / (columns + .9f), height * .32f / (rows + .9f));
 
     public Vector2 Footprint(int width, int height) =>
-        new Vector2(columns + .9f, rows + .9f) * Tile(width, height) + new Vector2(height * .043f);
+        new Vector2(columns + .9f, rows + .9f) * Tile(width, height) + new Vector2(height * marginFraction);
 
     public void Draw(SKCanvas canvas, int width, int height, int push)
     {
         float tile = Tile(width, height);
-        float margin = height * .043f;
+        float margin = height * marginFraction;
+        var size = Footprint(width, height);
+        float left = corner.EndsWith("right", StringComparison.Ordinal) ? width - size.X : margin;
+        float top = corner.StartsWith("top", StringComparison.Ordinal) ? margin : height - size.Y;
         canvas.Save();
-        canvas.Translate(margin + .45f * tile, height - margin - (rows + .45f) * tile);
+        canvas.Translate(left + .45f * tile, top + .45f * tile);
         canvas.Scale(tile);
         using var paint = new SKPaint { IsAntialias = true, StrokeCap = SKStrokeCap.Round };
         void Rect(float x, float y, float w, float h, float radius, uint color)
@@ -70,10 +74,15 @@ public sealed class SokobanBoard(SokobanGame game, Replay replay) : IBoardOverla
             Disc(x, y, .083f, 0xff56e6d4);
         }
 
+        var player = game.Cells[sample?.From ?? replay.PlayerAt(game, push)];
+        var next = sample.HasValue ? game.Cells[sample.Value.To] : player;
+        float dx = (next.X - player.X) * (sample?.Fraction ?? 0);
+        float dy = (next.Y - player.Y) * (sample?.Fraction ?? 0);
         foreach (int i in replay.Positions[push].Boxes.Indices())
         {
-            bool placed = game.Goals.Contains(i);
-            var (x, y) = game.Cells[i];
+            bool moving = sample is { Pushing: true, Fraction: > 0 } action && action.To == i;
+            bool placed = !moving && game.Goals.Contains(i);
+            float x = game.Cells[i].X + (moving ? dx : 0), y = game.Cells[i].Y + (moving ? dy : 0);
             uint trim = placed ? 0xff65e3cf : 0xffffc16a;
             Rect(x + .05f, y + .08f, .9f, .93f, .10f, 0xba040e15);
             Rect(x + .074f, y + .063f, .852f, .88f, .075f, placed ? 0xff18716a : 0xff98531d);
@@ -95,8 +104,7 @@ public sealed class SokobanBoard(SokobanGame game, Replay replay) : IBoardOverla
             Line(x + .165f, y + .075f, x + .83f, y + .075f, .038f, 0xaffeefd2);
         }
 
-        var player = game.Cells[replay.PlayerAt(game, push)];
-        float px = player.X + .5f, py = player.Y + .47f;
+        float px = player.X + dx + .5f, py = player.Y + dy + .47f;
         Disc(px, py + .07f, .42f, 0xb5000911);
         Disc(px, py, .393f, 0xff53ecde);
         Disc(px, py, .345f, 0xff233e50);

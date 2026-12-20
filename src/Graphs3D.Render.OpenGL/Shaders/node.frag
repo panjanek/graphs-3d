@@ -3,6 +3,7 @@
 flat in vec3 center;
 flat in float radius;
 flat in int tag;
+flat in float haloOpacity;
 uniform int highlight;
 out vec4 color;
 void main() {
@@ -11,7 +12,7 @@ void main() {
     float travel=dot(ray,center);
     vec3 perpendicular=ray*travel-center;
     float h=radius*radius-dot(perpendicular,perpendicular);
-    bool marker = tag==current;
+    bool marker = highlight==3;
     vec3 ink=tag>0 ? routeColor(float(tag)) : (tag==-1 ? vec3(.16,.88,.86) :
              (tag==-2 ? vec3(.94,.38,.38) : vec3(.33,.64,.91)));
     float fade=visibility(center.z);
@@ -33,7 +34,7 @@ void main() {
         }
         if (tag==pathLength && !marker) ink=vec3(.25,1,.88);
         gl_FragDepth=gl_FragCoord.z;
-        color=vec4(ink, max(ring,halo)*fade);
+        color=vec4(ink, max(ring,halo)*fade*haloOpacity);
         return;
     }
     if (highlight==2) discard;

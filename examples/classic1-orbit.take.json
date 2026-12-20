@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "scene": "classic1.scene.json",
+  "duration": 30,
+  "fps": 60,
+  "aspect": "16:9",
+  "reveal": {
+    "type": "all"
+  },
+  "camera": {
+    "type": "orbit",
+    "target": "graph.center",
+    "fit": "whole-scene",
+    "margin": 0.12,
+    "yawDeg": {
+      "keys": [[0, 0], [30, 360]],
+      "ease": "linear"
+    },
+    "pitchDeg": 18,
+    "fovDeg": 42
+  },
+  "look": {
+    "palette": "harbor",
+    "route": "full"
+  },
+  "board": {
+    "type": "off"
+  }
+}

@@ -2,7 +2,8 @@ layout(std430,binding=0) readonly buffer Nodes { vec4 points[]; };
 uniform vec3 eye, rightAxis, upAxis, forwardAxis;
 uniform vec2 size;
 uniform float focal, distanceScale, samples, density, crowding;
-uniform int current, pathLength, closeView;
+uniform float cursor;
+uniform int pathLength, closeView;
 const float nearPlane = 0.055;
 const vec2 corners[6] = vec2[](vec2(-1,-1),vec2(1,-1),vec2(-1,1),vec2(-1,1),vec2(1,-1),vec2(1,1));
 
@@ -23,7 +24,7 @@ float visibility(float z) {
 
 float scale() { return size.y / 1080.0; }
 vec3 routeColor(float index) {
-    return index <= float(current) ? vec3(1.0,0.83,0.47) : vec3(1.0,0.51,0.12);
+    return index <= cursor ? vec3(1.0,0.83,0.47) : vec3(1.0,0.51,0.12);
 }
 vec3 sky(vec2 uv) {
     vec2 d=(uv-vec2(0.52,0.54))*vec2(1.32,1);

@@ -1,6 +1,6 @@
 # g3d · Sokoban CLI
 
-The CLI has a separate .NET 10 solution and embeds the GUI's 13 maps. `list`, `solve` and the tests run on the CPU. `render` creates a single PNG using an OpenGL 4.5 core context in a hidden window. It needs a graphics driver and desktop session. Tested on Windows with Intel Arc. The original GUI is independent.
+The CLI has a separate .NET 10 solution and embeds the GUI's 13 maps. `list`, `solve`, `recipe check` and the tests run on the CPU. Graph layout and rendering use an OpenGL 4.5 core context in a hidden window. They need a graphics driver and desktop session. Tested on Windows with Intel Arc. The original GUI is independent.
 
 ## Run from the repository root
 
@@ -20,9 +20,20 @@ dotnet publish src/Graphs3D.Cli -c Release -o artifacts/g3d
 .\artifacts\g3d\g3d.exe solve src/Graphs3D/maps/sokoban-test1.txt --max-expanded 1000
 ```
 
+## Animate a take
+
+The [recipe guide](../../examples/README.md) covers camera keys, scene sharing, selecting frames, resuming and optional FFmpeg encoding. After publishing, try the 12-second follow and the 10-second orbit.
+
+```powershell
+.\artifacts\g3d\g3d.exe recipe check examples/online45-follow.take.json
+.\artifacts\g3d\g3d.exe bake examples/online45-follow.take.json
+.\artifacts\g3d\g3d.exe take examples/online45-follow.take.json --out runs/follow --ss 2
+.\artifacts\g3d\g3d.exe take examples/online45-orbit.take.json --out runs/orbit --ss 2
+```
+
 ## Render a still
 
-`g3d render <level-id|map.txt> --out image.png` solves the map in auto mode, builds a graph around the solution, settles the layout on the GPU and writes a PNG. It requires a verified solution. You can run it directly without a previous `solve` export. Motion and multi-frame recipes are planned for a later phase.
+`g3d render <level-id|map.txt> --out image.png` solves the map in auto mode, builds a graph around the solution, settles the layout on the GPU and writes a PNG. It requires a verified solution. You can run it directly without a previous `solve` export.
 
 | Scene | Overview | Follow |
 |---|---|---|
@@ -111,5 +122,6 @@ A node's `goal` is `reachable` if a directed path leads to any solved node. If t
 - [Game contract](../Graphs3D.Core/IGame.cs) and [graph builder](../Graphs3D.Core/GameGraph.cs) use typed states and moves without a graphics dependency.
 - [Sokoban rules](../Graphs3D.Core/Sokoban/SokobanGame.cs) generate one edge per legal push. [Search](../Graphs3D.Core/Sokoban/SokobanSolver.cs) uses a priority queue, best costs per state and deterministic ties. [Bounds](../Graphs3D.Core/Sokoban/PushBounds.cs) combine reverse push distances, minimum-cost matching and deadlock checks.
 - [Replay](../Graphs3D.Core/Sokoban/Replay.cs) reconstructs shortest walks between the chosen pushes, then verifies each action from the original player square.
+- [ReplayClock](../Graphs3D.Core/Sokoban/ReplayClock.cs) and [TakePlan](Takes/TakePlan.cs) sample actions and cameras by absolute time. [FrameSequence](Takes/FrameSequence.cs) checks the output manifest and the digest of each saved PNG on resume.
 - [Render command](RenderCommand.cs) and [scene cache](SceneCache.cs) connect the solver to the [OpenGL renderer](../Graphs3D.Render.OpenGL). The [compute shader](../Graphs3D.Render.OpenGL/Shaders/layout.comp) uses a spatial hash grid for local repulsion. [SokobanBoard](../Graphs3D.Render.OpenGL/SokobanBoard.cs) paints the replay through a separate board overlay interface.
 - [Tests](../Graphs3D.Tests) pin the solution sequences and cross-check minimum pushes against complete, unpruned graphs for all seven two-crate maps.

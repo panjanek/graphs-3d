@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "scene": "classic1.scene.json",
+  "duration": 92,
+  "fps": 60,
+  "aspect": "16:9",
+  "reveal": {
+    "type": "all"
+  },
+  "motion": {
+    "type": "replay",
+    "route": "solution",
+    "start": 1.25,
+    "end": 90,
+    "pace": "actions",
+    "walkWeight": 1,
+    "pushWeight": 4.5
+  },
+  "camera": {
+    "type": "follow",
+    "target": "marker",
+    "lock": "exact",
+    "smoothSeconds": 0.75,
+    "distance": {
+      "keys": [[0, 8], [4, 4], [37, 4], [39.3, 3], [44, 4], [87, 4], [92, 8]],
+      "ease": "spline"
+    },
+    "yawDeg": {
+      "keys": [[0, -25], [43, 15], [92, 70]],
+      "ease": "spline"
+    },
+    "pitchDeg": 18,
+    "fovDeg": 46
+  },
+  "look": {
+    "palette": "harbor",
+    "route": "trail"
+  },
+  "board": {
+    "type": "replay",
+    "corner": "bottom-left",
+    "widthFraction": 0.25,
+    "marginFraction": 0.035
+  }
+}

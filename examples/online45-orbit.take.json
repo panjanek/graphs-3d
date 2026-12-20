@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "scene": "online45.scene.json",
+  "duration": 10,
+  "fps": 30,
+  "aspect": "16:9",
+  "camera": {
+    "type": "orbit",
+    "target": "graph.center",
+    "fit": "whole-scene",
+    "margin": 0.06,
+    "yawDeg": { "keys": [[0, 22], [10, 382]], "ease": "linear" },
+    "pitchDeg": -18,
+    "fovDeg": 42
+  },
+  "look": { "palette": "harbor", "route": "full" },
+  "board": { "type": "off" }
+}

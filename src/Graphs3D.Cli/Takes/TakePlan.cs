@@ -1,0 +1,174 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Graphs3D.Core.Sokoban;
+using Graphs3D.Render.OpenGL;
+using OpenTK.Mathematics;
+
+namespace Graphs3D.Cli.Takes;
+
+internal readonly record struct TakeFrame(double Time, FrameView View, ReplaySample Replay);
+
+/// <summary>Camera and replay samples at absolute frame indices, independent of resolution and selection.</summary>
+internal sealed record TakePlan(int Version, string Key, int Fps, TakeFrame[] Frames)
+{
+    private const int CurrentVersion = 1;
+    private static readonly JsonSerializerOptions Json = new(Recipe.Json)
+    {
+        IgnoreReadOnlyProperties = true,
+        Converters = { new VectorConverter() }
+    };
+
+    internal static string HashFile(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(stream));
+    }
+
+    public static (TakePlan Plan, string Fingerprint) LoadOrBake(Recipe recipe, Scene scene, Replay replay,
+        string sceneFile, bool rebake, TextWriter output, CancellationToken token)
+    {
+        string input = $"{CurrentVersion}|{recipe.Digest}|{HashFile(sceneFile)}";
+        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(input)));
+        string directory = Path.GetDirectoryName(sceneFile)!;
+        string name = key + ".take.json";
+        string path = Path.Combine(directory, name);
+        string checksum = Path.ChangeExtension(path, ".sha256");
+        // A torn or edited frame table is cheap to reconstruct from the pinned layout.
+        if (!rebake && File.Exists(path) && File.Exists(checksum))
+        {
+            string hash = HashFile(path);
+            if (hash == File.ReadAllText(checksum))
+            {
+                using var stream = File.OpenRead(path);
+                var cached = JsonSerializer.Deserialize<TakePlan>(stream, Json);
+                if (cached?.Version == CurrentVersion && cached.Key == key && cached.Fps == recipe.Fps &&
+                    cached.Frames?.Length == recipe.Count)
+                {
+                    output.WriteLine($"Loaded take {path}");
+                    return (cached, hash);
+                }
+            }
+        }
+        var plan = new TakePlan(CurrentVersion, key, recipe.Fps, Build(recipe, scene, replay, token));
+        Export.WriteFile(directory, name, stream => JsonSerializer.Serialize(stream, plan, Json));
+        string fingerprint = HashFile(path);
+        Export.WriteFile(directory, Path.GetFileName(checksum), stream => stream.Write(Encoding.ASCII.GetBytes(fingerprint)));
+        output.WriteLine($"Saved take {path}");
+        return (plan, fingerprint);
+    }
+
+    internal static TakeFrame[] Build(Recipe recipe, Scene scene, Replay replay, CancellationToken token = default)
+    {
+        var track = recipe.Camera;
+        var clock = recipe.Motion is { } m
+            ? new ReplayClock(recipe.Game, replay, m.Start, m.End, m.WalkWeight, m.PushWeight) : null;
+        var frames = new TakeFrame[recipe.Count];
+        var (center, distance) = track.Follow ? (Vector3.Zero, 0f) : FitOrbit(recipe, scene, token);
+        for (int i = 0; i < frames.Length; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            double time = (double)i / recipe.Fps;
+            var sample = clock?.At(time) ?? default;
+            float yaw = track.Yaw.At(time);
+            var offset = Offset(yaw, track.Pitch.At(time));
+            var target = center;
+            var eye = center + offset * distance;
+            if (track.Follow)
+            {
+                target = scene.Marker(sample.Push, sample.EdgeFraction);
+                var drift = Vector3.Zero;
+                if (track.SmoothSeconds > 0)
+                {
+                    // Centered tent kernel. Only smooth the eye, never cut across
+                    // a corner with the marker or change the arrival time.
+                    const int radius = 12;
+                    for (int j = 1 - radius; j < radius; j++)
+                    {
+                        var s = clock!.At(time + track.SmoothSeconds * j / (2 * radius));
+                        drift += (scene.Marker(s.Push, s.EdgeFraction) - target) * (radius - Math.Abs(j));
+                    }
+                    drift /= radius * radius;
+                }
+                float range = track.Distance.At(time);
+                // Keep the eye on its side of the target even on a long, rapid push.
+                if (drift.Length > .45f * range) drift *= .45f * range / drift.Length;
+                eye = target + offset * range + drift;
+            }
+            frames[i] = new(time, new FrameView(eye, target, yaw, track.Fov.At(time)), sample);
+        }
+        return frames;
+    }
+
+    private static Vector3 Offset(float yaw, float pitch)
+    {
+        float a = MathHelper.DegreesToRadians(yaw), b = MathHelper.DegreesToRadians(pitch);
+        return new(MathF.Sin(a) * MathF.Cos(b), MathF.Sin(b), MathF.Cos(a) * MathF.Cos(b));
+    }
+
+    private static (Vector3, float) FitOrbit(Recipe recipe, Scene scene, CancellationToken token)
+    {
+        var min = scene.Points[0].Xyz;
+        var max = min;
+        foreach (var p in scene.Points)
+        {
+            min = Vector3.ComponentMin(min, p.Xyz);
+            max = Vector3.ComponentMax(max, p.Xyz);
+        }
+
+        // Fit all sampled directions once. For large graphs the eight corners
+        // bound the same linear projection constraints at constant cost per frame.
+        var center = (min + max) * .5f;
+        var extents = max - center;
+        var bounds = scene.Points.Length <= 128 ? scene.Points.Select(p => p.Xyz - center).ToArray()
+            : Enumerable.Range(0, 8).Select(i => new Vector3(
+                (i & 1) == 0 ? extents.X : -extents.X,
+                (i & 2) == 0 ? extents.Y : -extents.Y,
+                (i & 4) == 0 ? extents.Z : -extents.Z)).ToArray();
+        float distance = 2;
+        var track = recipe.Camera;
+        for (int i = 0; i < recipe.Count; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            double t = (double)i / recipe.Fps;
+            float yaw = track.Yaw.At(t), a = MathHelper.DegreesToRadians(yaw);
+            var back = Offset(yaw, track.Pitch.At(t));
+            var right = new Vector3(MathF.Cos(a), 0, -MathF.Sin(a));
+            var up = Vector3.Cross(back, right);
+            float slope = MathF.Tan(MathHelper.DegreesToRadians(track.Fov.At(t) * .5f)) * (1 - 2 * track.Margin);
+            foreach (var p in bounds)
+            {
+                float x = MathF.Abs(Vector3.Dot(p, right)), y = MathF.Abs(Vector3.Dot(p, up));
+                float need = MathF.Max((x + .15f) * 9 / 16, y + .15f) / slope;
+                distance = MathF.Max(distance, Vector3.Dot(p, back) + need + .15f);
+            }
+        }
+        return (center, distance);
+    }
+
+    private sealed class VectorConverter : JsonConverter<Vector3>
+    {
+        public override Vector3 Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType != JsonTokenType.StartArray) throw new JsonException();
+            reader.Read();
+            float x = reader.GetSingle();
+            reader.Read();
+            float y = reader.GetSingle();
+            reader.Read();
+            float z = reader.GetSingle();
+            if (!reader.Read() || reader.TokenType != JsonTokenType.EndArray) throw new JsonException();
+            return new(x, y, z);
+        }
+
+        public override void Write(Utf8JsonWriter writer, Vector3 value, JsonSerializerOptions options)
+        {
+            writer.WriteStartArray();
+            writer.WriteNumberValue(value.X);
+            writer.WriteNumberValue(value.Y);
+            writer.WriteNumberValue(value.Z);
+            writer.WriteEndArray();
+        }
+    }
+}

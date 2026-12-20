@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using Graphs3D.Core;
 using Graphs3D.Core.Sokoban;
 using Graphs3D.Render.OpenGL;
 
@@ -81,39 +80,15 @@ internal static class RenderCommand
         var game = Levels.Load(args[1]);
         var directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
         cache ??= Path.Combine(directory, ".g3d");
-        string file = Path.Combine(cache, SceneCache.Key(game, maxNodes, seed, iterations) + ".scene");
-        var timer = Stopwatch.StartNew();
-        Scene? scene = null;
-        Replay replay;
-        if (!rebake && File.Exists(file))
+        var settings = new SceneSettings(maxNodes, seed, iterations);
+        using var builder = new SceneBuilder(game, settings, output, token);
+        var (scene, replay) = builder.LoadOrBake(Path.Combine(cache, settings.Key(game) + ".scene"), rebake, route =>
         {
-            (scene, replay) = SceneCache.Load(file, game);
-            output.WriteLine($"Loaded scene {file}");
-        }
-        else
-        {
-            var solution = SokobanSolver.Solve(game, cancellationToken: token);
-            if (!solution.Solved) throw new ArgumentException($"A solution is required for rendering ({solution.Status}).");
-            replay = Replay.FromPushes(game, solution.Moves);
-            if (maxNodes < replay.Positions.Count)
-                throw new ArgumentException($"The solution needs {replay.Positions.Count} nodes. Increase --max-nodes.");
-            output.WriteLine($"Solved in {timer.Elapsed.TotalSeconds:F2}s ({solution.Status}).");
-        }
-        if (options.Push > replay.Pushes) throw new ArgumentException($"--push must be between 0 and {replay.Pushes}.");
-        using var context = new OffscreenContext();
-        output.WriteLine(context.Device);
-        if (scene == null)
-        {
-            timer.Restart();
-            var graph = GraphBuilder.Build(game, game.IsTerminal, maxNodes, replay.Positions, token, expandFromRoute: true);
-            output.WriteLine($"Built {graph.Nodes.Count} nodes, {graph.Edges.Count} directed edges in {timer.Elapsed.TotalSeconds:F2}s.");
-            timer.Restart();
-            scene = ForceLayout.Bake(graph, seed, iterations, token);
-            SceneCache.Save(file, scene, replay);
-            output.WriteLine($"Settled {iterations} iterations in {timer.Elapsed.TotalSeconds:F2}s. Saved {file}");
-        }
+            if (options.Push > route.Pushes) throw new ArgumentException($"--push must be between 0 and {route.Pushes}.");
+        });
         token.ThrowIfCancellationRequested();
-        timer.Restart();
+        builder.UseGpu();
+        var timer = Stopwatch.StartNew();
         using var renderer = new StillRenderer(scene);
         Directory.CreateDirectory(directory);
         Export.WriteFile(directory, Path.GetFileName(path), stream =>

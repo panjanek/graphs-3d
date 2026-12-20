@@ -2,7 +2,7 @@
 #include view.glsl
 flat in vec2 a, b;
 flat in int kind;
-flat in float rank;
+in float rank;
 out vec4 color;
 void main() {
     vec2 px=gl_FragCoord.xy/samples-size*0.5;

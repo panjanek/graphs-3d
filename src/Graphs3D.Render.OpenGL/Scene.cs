@@ -8,6 +8,12 @@ public readonly record struct Link(int A, int B);
 /// <summary>Render data only. XYZ is world space. W encodes a route index plus one, or a nonpositive category.</summary>
 public sealed record Scene(Vector4[] Points, Link[] Links, int[] Route)
 {
+    public Vector3 Marker(int push, float fraction)
+    {
+        var start = Points[Route[push]].Xyz;
+        return fraction == 0 ? start : Vector3.Lerp(start, Points[Route[push + 1]].Xyz, fraction);
+    }
+
     internal static Scene Prepare<TState, TMove>(GameGraph<TState, TMove> graph, int seed)
     {
         var unique = new HashSet<Link>();

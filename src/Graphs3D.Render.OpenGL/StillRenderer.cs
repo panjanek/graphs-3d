@@ -20,6 +20,8 @@ public sealed class StillRenderer : IDisposable
     private readonly Storage points;
     private readonly Storage links;
     private readonly int vao = GL.GenVertexArray();
+    private Framebuffer? buffer;
+    private SKBitmap? pixels, frame;
 
     public StillRenderer(Scene scene)
     {
@@ -37,7 +39,16 @@ public sealed class StillRenderer : IDisposable
             throw new ArgumentException($"Image at {w}x{h} exceeds framebuffer limits. Reduce size or --ss.");
         if (!options.ShowBoard) board = null;
         var camera = Camera.Frame(scene, options, board?.Footprint(width, height) ?? default);
-        using var buffer = new Framebuffer(w, h);
+        if (buffer == null || pixels?.Width != w || pixels.Height != h || frame?.Width != width || frame.Height != height)
+        {
+            buffer?.Dispose();
+            pixels?.Dispose();
+            frame?.Dispose();
+            buffer = new Framebuffer(w, h);
+            pixels = new SKBitmap(w, h, SKColorType.Rgba8888, SKAlphaType.Opaque);
+            frame = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque);
+        }
+        buffer.Bind();
         GL.Viewport(0, 0, w, h);
         GL.BindVertexArray(vao);
         points.Bind(0);
@@ -73,19 +84,17 @@ public sealed class StillRenderer : IDisposable
                 GL.DrawArraysInstanced(PrimitiveType.Triangles, 0, 6, scene.Points.Length);
                 GL.Disable(EnableCap.DepthTest);
                 nodes.Set("highlight", 3);
-                nodes.Set("markerId", scene.Route[options.Push]);
-                GL.DrawArrays(PrimitiveType.Triangles, 0, 6);
+                if (options.ShowMarker) GL.DrawArrays(PrimitiveType.Triangles, 0, 6);
             }
             GL.DepthMask(true);
         }
 
-        using var pixels = new SKBitmap(w, h, SKColorType.Rgba8888, SKAlphaType.Opaque);
         GL.ReadPixels(0, 0, w, h, PixelFormat.Rgba, PixelType.UnsignedByte, pixels.GetPixels());
+        pixels.NotifyPixelsChanged();
         var error = GL.GetError();
         if (error != ErrorCode.NoError) throw new InvalidOperationException($"Rendering failed ({error}).");
 
         using var image = SKImage.FromBitmap(pixels);
-        using var frame = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque);
         using (var canvas = new SKCanvas(frame))
         {
             canvas.Save();
@@ -96,12 +105,17 @@ public sealed class StillRenderer : IDisposable
             board?.Draw(canvas, width, height, options.Push);
         }
 
-        if (!frame.Encode(stream, SKEncodedImageFormat.Png, 100)) throw new IOException("PNG encoding failed.");
+        using var pixmap = frame.PeekPixels();
+        if (!pixmap.Encode(stream, new SKPngEncoderOptions(SKPngEncoderFilterFlags.Sub, 2)))
+            throw new IOException("PNG encoding failed.");
     }
 
     public void Dispose()
     {
         GL.DeleteVertexArray(vao);
+        buffer?.Dispose();
+        pixels?.Dispose();
+        frame?.Dispose();
         points.Dispose();
         links.Dispose();
         sky.Dispose();
@@ -115,9 +129,11 @@ public sealed class StillRenderer : IDisposable
         private readonly int color = GL.GenRenderbuffer();
         private readonly int depth = GL.GenRenderbuffer();
 
+        public void Bind() => GL.BindFramebuffer(FramebufferTarget.Framebuffer, fbo);
+
         public Framebuffer(int width, int height)
         {
-            GL.BindFramebuffer(FramebufferTarget.Framebuffer, fbo);
+            Bind();
             Attach(color, RenderbufferStorage.Rgba8, FramebufferAttachment.ColorAttachment0);
             Attach(depth, RenderbufferStorage.DepthComponent24, FramebufferAttachment.DepthAttachment);
             var status = GL.CheckFramebufferStatus(FramebufferTarget.Framebuffer);

@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json;
+using Graphs3D.Cli.Takes;
 using Graphs3D.Core;
 using Graphs3D.Core.Sokoban;
 
@@ -8,6 +10,9 @@ public static class Commands
 {
     private const string Usage = """
         g3d list
+        g3d recipe check take.json
+        g3d bake take.json
+        g3d take take.json --out DIR                   See 'g3d take --help' for options.
         g3d render <level-id|map.txt> --out image.png    See 'g3d render --help' for options.
         g3d solve <level-id|map.txt> [--mode auto|optimal] [--max-expanded N]
                                      [--out DIR [--max-nodes N]]
@@ -36,8 +41,9 @@ public static class Commands
             }
 
             if (args[0] == "render") return RenderCommand.Run(args, output, token);
+            if (args[0] is "recipe" or "bake" or "take") return TakeCommand.Run(args, output, token);
             if (args.Length < 2 || args[0] != "solve" || args[1].StartsWith('-'))
-                throw new ArgumentException("Expected 'list', 'solve' or 'render'. See 'g3d --help'.");
+                throw new ArgumentException("Unknown command or missing arguments. See 'g3d --help'.");
 
             var mode = SolveMode.Auto;
             int maxExpanded = 500_000, maxNodes = 10_000;
@@ -96,7 +102,7 @@ public static class Commands
             return 130;
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException
-            or InvalidOperationException or DllNotFoundException)
+            or InvalidOperationException or DllNotFoundException or JsonException or FormatException)
         {
             error.WriteLine($"g3d: {ex.Message}");
             return 1;

@@ -17,10 +17,11 @@ public static class GraphBuilder
     public static GameGraph<TState, TMove> Build<TState, TMove>(
         IGame<TState, TMove> game, Func<TState, bool> isGoal, int maxNodes,
         IReadOnlyList<TState>? route = null, CancellationToken cancellationToken = default,
-        bool expandFromRoute = false)
+        bool expandFromRoute = false, int maxSideMoves = int.MaxValue, Func<TState, bool>? deadEnd = null)
         where TState : notnull
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxNodes, 1);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxSideMoves);
         route ??= [];
         if (route.Count > 0 && !EqualityComparer<TState>.Default.Equals(route[0], game.Initial))
             throw new ArgumentException("The route must begin at the initial position.", nameof(route));
@@ -56,16 +57,23 @@ public static class GraphBuilder
             cancellationToken.ThrowIfCancellationRequested();
             var node = nodes[i];
             if (game.IsTerminal(node.State)) continue;
+            if (deadEnd?.Invoke(node.State) == true)
+            {
+                if (game.Successors(node.State).Any()) nodes[i] = node with { HasOmittedMoves = true };
+                continue;
+            }
+            int added = 0;
             foreach (var (move, target) in game.Successors(node.State))
             {
                 if (!ids.TryGetValue(target, out int id))
                 {
-                    if (nodes.Count + reserved.Count >= maxNodes && !reserved.Contains(target))
+                    if ((nodes.Count + reserved.Count >= maxNodes || added >= maxSideMoves) && !reserved.Contains(target))
                     {
                         if (!nodes[i].HasOmittedMoves)
                             nodes[i] = node with { HasOmittedMoves = true };
                         continue;
                     }
+                    if (!reserved.Contains(target)) added++;
                     id = Add(target, expandFromRoute ? int.MaxValue : node.Depth + 1);
                 }
                 edges.Add(new(i, id, move));
@@ -101,7 +109,7 @@ public static class GraphBuilder
         // Known wins take precedence over missing branches. A closed component
         // with no path to either kind of seed is provably unable to reach a goal.
         MarkAncestors(Reachability.Reachable, n => isGoal(n.State));
-        MarkAncestors(Reachability.Unknown, n => n.HasOmittedMoves);
+        MarkAncestors(Reachability.Unknown, n => n.HasOmittedMoves && deadEnd?.Invoke(n.State) != true);
         return new(nodes, edges, routeIds);
 
         void MarkAncestors(Reachability label, Func<GraphNode<TState>, bool> seed)

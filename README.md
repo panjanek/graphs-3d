@@ -5,12 +5,14 @@ Video: https://www.youtube.com/watch?v=R3RS3uwOxDk
 ## Sokoban CLI
 
 The [standalone .NET 10 CLI](src/Graphs3D.Cli/README.md) solves levels and exports directed
-graphs on the CPU. Its `render` command uses OpenGL 4.5 to produce a PNG with a highlighted
-solution and the matching board. Reuse the cached layout to explore different camera angles.
+graphs on the CPU. Use OpenGL 4.5 for a still or [animate a JSON recipe](examples/README.md)
+as a sequence of numbered PNGs. Follow the solution with a synchronized board or orbit
+the graph. Both cameras can share one cached layout.
 
 ```powershell
 dotnet run -c Release --project src/Graphs3D.Cli -- solve online45 --out runs/online45
 dotnet run -c Release --project src/Graphs3D.Cli -- render online45 --seed 31 --push 8 --yaw 22 --pitch -18 --out runs/phase2/online45-overview.png
+dotnet run -c Release --project src/Graphs3D.Cli -- take examples/online45-follow.take.json --out runs/follow
 ```
 
 | Online 45 · push 8 | Classic 1 · push 45 |
