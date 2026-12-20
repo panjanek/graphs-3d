@@ -22,13 +22,15 @@ dotnet publish src/Graphs3D.Cli -c Release -o artifacts/g3d
 
 ## Animate a take
 
-The [recipe guide](../../examples/README.md) covers camera keys, scene sharing, selecting frames, resuming and optional FFmpeg encoding. After publishing, try the 12-second follow and the 10-second orbit.
+The [recipe guide](../../examples/README.md) covers rail cameras, growth, palettes, preview strips, scene sharing, selecting frames, resuming and optional FFmpeg encoding. After publishing, try a short follow, an orbit or the Classic 1 flyby.
 
 ```powershell
 .\artifacts\g3d\g3d.exe recipe check examples/online45-follow.take.json
 .\artifacts\g3d\g3d.exe bake examples/online45-follow.take.json
 .\artifacts\g3d\g3d.exe take examples/online45-follow.take.json --out runs/follow --ss 2
 .\artifacts\g3d\g3d.exe take examples/online45-orbit.take.json --out runs/orbit --ss 2
+.\artifacts\g3d\g3d.exe strip examples/classic1-growth.take.json --out runs/growth.png
+.\artifacts\g3d\g3d.exe take examples/classic1-flyby.take.json --out runs/flyby --profile 720p
 ```
 
 ## Render a still

@@ -8,6 +8,21 @@ public readonly record struct Link(int A, int B);
 /// <summary>Render data only. XYZ is world space. W encodes a route index plus one, or a nonpositive category.</summary>
 public sealed record Scene(Vector4[] Points, Link[] Links, int[] Route)
 {
+    public Vector3 Center
+    {
+        get
+        {
+            var min = Points[0].Xyz;
+            var max = min;
+            foreach (var p in Points)
+            {
+                min = Vector3.ComponentMin(min, p.Xyz);
+                max = Vector3.ComponentMax(max, p.Xyz);
+            }
+            return (min + max) * .5f;
+        }
+    }
+
     public Vector3 Marker(int push, float fraction)
     {
         var start = Points[Route[push]].Xyz;

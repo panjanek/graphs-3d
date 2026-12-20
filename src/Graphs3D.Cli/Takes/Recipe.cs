@@ -2,16 +2,30 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Graphs3D.Core.Sokoban;
+using Graphs3D.Render.OpenGL;
+using OpenTK.Mathematics;
 
 namespace Graphs3D.Cli.Takes;
 
 internal sealed record Motion(double Start, double End, double WalkWeight, double PushWeight);
 internal sealed record BoardSettings(string Corner, float Width, float Margin);
-internal sealed record CameraTrack(bool Follow, Curve Yaw, Curve Pitch, Curve Fov, Curve Distance,
-    double SmoothSeconds, float Margin);
+internal sealed record CameraTrack(string Type, Curve Yaw, Curve Pitch, Curve Fov, Curve Distance,
+    double SmoothSeconds, float Margin, RailKey[]? Keys)
+{
+    public bool Follow => Type == "follow";
+
+    public void ValidateAnchors(Replay replay)
+    {
+        if (Keys == null) return;
+        foreach (var k in Keys)
+            if (Math.Max(k.Anchor, k.LookAt) > replay.Pushes)
+                throw new InvalidDataException($"Missing solution[{Math.Max(k.Anchor, k.LookAt)}]. The route ends at push {replay.Pushes}.");
+    }
+}
 
 internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, int Count,
-    Motion? Motion, CameraTrack Camera, BoardSettings? Board, string Route, string Digest)
+    Motion? Motion, CameraTrack Camera, BoardSettings? Board, string Route, string Digest,
+    Reveal? Growth, GraphStyle Style)
 {
     internal static readonly JsonSerializerOptions Json = new()
     {
@@ -45,11 +59,7 @@ internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, in
         if (Math.Abs(frames - Math.Round(frames)) > 1e-7 || frames < 1 || frames > 1000000)
             throw new InvalidDataException("duration × fps must give a whole number of frames from 1 to 1000000.");
         Choice(take, "aspect", "16:9");
-        if (take.TryGetProperty("reveal", out var reveal))
-        {
-            Fields(reveal, "reveal", "type");
-            Type(reveal, "all");
-        }
+        var growth = take.TryGetProperty("reveal", out var reveal) ? Reveal.Parse(reveal, duration) : null;
 
         Motion? motion = null;
         if (take.TryGetProperty("motion", out var m))
@@ -65,8 +75,14 @@ internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, in
 
         var c = Required(take, "camera");
         if (c.ValueKind != JsonValueKind.Object) throw new InvalidDataException("camera must be an object.");
-        bool follow = Type(c, "follow", "orbit") == "follow";
-        if (follow)
+        string cameraType = Type(c, "follow", "orbit", "rail");
+        RailKey[]? keys = null;
+        if (cameraType == "rail")
+        {
+            Fields(c, "camera", "type", "spline", "pace", "keys", "fovDeg");
+            keys = RailKey.Parse(c, duration);
+        }
+        else if (cameraType == "follow")
         {
             Fields(c, "camera", "type", "target", "lock", "smoothSeconds", "distance", "yawDeg", "pitchDeg", "fovDeg");
             Choice(c, "target", "marker");
@@ -81,15 +97,15 @@ internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, in
         }
         Curve Track(string name, double min, double max, double fallback) => c.TryGetProperty(name, out var value)
             ? Curve.Parse(value, name, duration, min, max) : Curve.Constant(fallback);
-        var camera = new CameraTrack(follow, Track("yawDeg", -36000, 36000, 0), Track("pitchDeg", -90, 90, 0),
+        var camera = new CameraTrack(cameraType, Track("yawDeg", -36000, 36000, 0), Track("pitchDeg", -90, 90, 0),
             Track("fovDeg", 10, 120, 42), Track("distance", .5, 1000, 5),
-            Get(c, "smoothSeconds", 0, 10, .45), (float)Get(c, "margin", 0, .45, .08));
+            Get(c, "smoothSeconds", 0, 10, .45), (float)Get(c, "margin", 0, .45, .08), keys);
 
         string route = motion == null ? "full" : "trail";
+        var style = GraphStyle.Harbor;
         if (take.TryGetProperty("look", out var look))
         {
-            Fields(look, "look", "palette", "route");
-            Choice(look, "palette", "harbor");
+            style = ReadStyle(look);
             route = Choice(look, "route", route, "hidden", "full", "trail");
         }
         if (route == "trail" && motion == null) throw new InvalidDataException("A trail requires replay motion.");
@@ -107,7 +123,39 @@ internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, in
             }
         }
         string digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(take.GetRawText() + "\n" + scene.GetRawText())));
-        return new(game, settings, fps, (int)Math.Round(frames), motion, camera, board, route, digest);
+        return new(game, settings, fps, (int)Math.Round(frames), motion, camera, board, route, digest, growth, style);
+    }
+
+    private static GraphStyle ReadStyle(JsonElement look)
+    {
+        Fields(look, "look", "palette", "route", "colors", "edgeOpacity", "nodeScale", "glow");
+        var style = Choice(look, "palette", "harbor", "aurora") == "harbor" ? GraphStyle.Harbor : GraphStyle.Aurora;
+        if (look.TryGetProperty("colors", out var colors))
+        {
+            Fields(colors, "colors", "background", "haze", "reachable", "dead", "unknown", "completed", "ahead");
+            Vector3 Color(string name, Vector3 fallback)
+            {
+                if (!colors.TryGetProperty(name, out var value)) return fallback;
+                string text = Text(value, name);
+                if (text.Length != 7 || text[0] != '#' || !int.TryParse(text.AsSpan(1),
+                    System.Globalization.NumberStyles.AllowHexSpecifier, null, out int color))
+                    throw new InvalidDataException($"colors.{name} must be #RRGGBB.");
+                return new Vector3(color >> 16, (color >> 8) & 255, color & 255) / 255f;
+            }
+            style = style with
+            {
+                Background = Color("background", style.Background), Haze = Color("haze", style.Haze),
+                Reachable = Color("reachable", style.Reachable), Dead = Color("dead", style.Dead),
+                Unknown = Color("unknown", style.Unknown), Completed = Color("completed", style.Completed),
+                Ahead = Color("ahead", style.Ahead)
+            };
+        }
+        return style with
+        {
+            EdgeOpacity = (float)Get(look, "edgeOpacity", 0, 3, 1),
+            Glow = (float)Get(look, "glow", 0, 3, 1),
+            NodeScale = (float)Get(look, "nodeScale", .25, 2, 1)
+        };
     }
 
     private static (SokobanGame, SceneSettings) ReadScene(JsonElement scene, string directory)

@@ -25,6 +25,7 @@ internal sealed class Curve
     }
 
     public static Curve Constant(double value) => new([0], [value], "linear");
+    internal bool Nondecreasing => values.Zip(values.Skip(1), (a, b) => a <= b).All(x => x);
 
     public static Curve Parse(JsonElement json, string name, double duration, double min, double max)
     {

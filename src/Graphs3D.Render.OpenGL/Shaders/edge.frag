@@ -15,16 +15,16 @@ void main() {
     if (kind==1) {
         float width=clamp(zoom,0.68,1.9)*(closeView!=0 ? 3.35 : mix(2.4,1.45,density))*scale();
         float core=1.0-smoothstep(width-0.56/samples,width+0.56/samples,dist);
-        float halo=0.36*exp(-dist/max(0.1,2.45*width));
+        float halo=0.36*glowAmount*exp(-dist/max(0.1,2.45*width));
         vec3 glow=routeColor(rank);
         float fade=closeView!=0 ? clamp(fog*2.7,0.0,1.0) : 1;
         color=vec4(mix(glow,vec3(1,.93,.70),0.45*exp(-dist/width)),max(core,halo)*fade);
     } else {
-        vec3 ink=kind==-2 ? vec3(0.75,.39,.45) : (kind==-1 ? vec3(.24,.83,.83) : vec3(.38,.62,.84));
+        vec3 ink=mix(kind==-2 ? deadColor : (kind==-1 ? reachableColor : unknownColor),vec3(.55,.65,.82),.25);
         float w=max(scale()*zoom*(closeView!=0 ? .9 : mix(1.15,0.54,density)),0.32/samples);
         float cover=clamp((w-dist)*samples+0.5,0,1);
         float opacity=(closeView!=0 ? .33*exp(-1.12*crowding) : mix(0.74,0.27,density)*exp(-1.85*crowding))*fog;
         if (kind==-1) opacity*=1.32;
-        color=vec4(ink,cover*opacity);
+        color=vec4(ink,cover*opacity*edgeOpacity);
     }
 }

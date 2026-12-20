@@ -7,10 +7,17 @@ out float rank;
 uniform int highlight;
 void main() {
     ivec2 pair = links[gl_InstanceID];
+    float first=growth(pair.x), second=growth(pair.y);
+    if (min(first,second)<=0.001) { gl_Position=vec4(0,0,2,1); return; }
     vec4 from = points[pair.x], to = points[pair.y];
     kind = (from.w==-2 || to.w==-2) ? -2 : (from.w!=0 && to.w!=0 ? -1 : 0);
     if (pathLength>0 && min(from.w,to.w)>0 && abs(from.w-to.w)==1) kind=1;
     if ((kind==1) != (highlight==1)) { gl_Position=vec4(0,0,2,1); return; }
+    // Grow from the older endpoint, even if the cached link is sorted by ID.
+    if (growing!=0) {
+        if (births[pair.x]<=births[pair.y]) to=mix(from,to,second);
+        else from=mix(to,from,first);
+    }
     vec3 p = camera(from.xyz), q = camera(to.xyz);
     if (max(p.z,q.z) <= nearPlane) { gl_Position=vec4(0,0,2,1); return; }
     if (p.z < nearPlane) {

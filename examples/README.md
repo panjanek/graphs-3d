@@ -1,11 +1,13 @@
 # Film a Sokoban graph
 
-Run these commands from the repository root in PowerShell with the .NET 10 SDK. Rendering requires an OpenGL 4.5 desktop driver. Each example pair shares a scene file, so a cut between shots preserves the graph layout.
+Run these commands from the repository root in PowerShell with the .NET 10 SDK. Rendering requires an OpenGL 4.5 desktop driver. The examples for each level share a scene file, so a cut between shots preserves the graph layout.
 
 | Scene | Follow | Orbit |
 |---|---|---|
 | [Online 45](online45.scene.json) · all 79 positions | [12 s at 30 fps](online45-follow.take.json) · 360 frames | [10 s at 30 fps](online45-orbit.take.json) · 300 frames |
 | [Classic 1](classic1.scene.json) · 10,000 positions | [92 s at 60 fps](classic1-follow.take.json) · 5,520 frames | [30 s at 60 fps](classic1-orbit.take.json) · 1,800 frames |
+
+Two more shots use the same Classic 1 scene. The [growth shot](classic1-growth.take.json) reveals branches over 16 seconds. The [flyby](classic1-flyby.take.json) travels past pushes 36–50 over 12 seconds and pauses at the first goal.
 
 ```powershell
 dotnet publish src/Graphs3D.Cli -c Release -o artifacts/g3d
@@ -20,6 +22,20 @@ $g3d = ".\artifacts\g3d\g3d.exe"
 2. **Bake** creates or reuses the settled graph, then writes a JSON table of camera poses and replay samples. The CLI prints both paths. The table contains one entry per frame, independent of resolution.
 3. **Take** automatically bakes missing inputs and writes `frame-000000.png`, `frame-000001.png` and so on. It draws into a reusable offscreen framebuffer. Press Ctrl+C to stop.
 
+## Preview and render the 720p flyby
+
+Use `strip` to check the framing before rendering a full take. It writes one PNG with frame indices and times. It samples evenly from the first through the last selected frame. Defaults are nine samples, three columns, 480 pixels per image and two samples per axis. Use `--from` and exclusive `--to` for a narrower interval. The strip uses the same scene and baked camera as `take`.
+
+```powershell
+& $g3d recipe check examples/classic1-flyby.take.json
+& $g3d strip examples/classic1-flyby.take.json --out runs/flyby-strip.png --count 12 --columns 3
+& $g3d strip examples/classic1-growth.take.json --out runs/growth.png
+& $g3d take examples/classic1-flyby.take.json --profile 720p --out runs/flyby
+ffmpeg -framerate 60 -i runs/flyby/frame-%06d.png -frames:v 720 -vf scale=out_color_matrix=bt709 -c:v libx264 -crf 15 -pix_fmt yuv420p -colorspace bt709 -color_trc bt709 -color_primaries bt709 -movflags +faststart runs/flyby.mp4
+```
+
+In the Classic 1 follow recipe, inspect frames 1872–2004 for the longest walk (22 steps), 2358 for the first goal and 5400 for the final goal. In the flyby, the camera reaches the first-goal anchor at frame 420. The flyby uses its own clock and leaves the board off.
+
 ## Seek and resume
 
 Try a single frame of Classic 1, then fill a five-second interval around the same point. The first crate reaches a goal at frame 2358 (39.3 s).
@@ -32,7 +48,9 @@ Try a single frame of Classic 1, then fill a five-second interval around the sam
 | Option | Effect |
 |---|---|
 | `--profile preview` | Default, 960 × 540 with 1 sample per axis |
+| `--profile 720p` | 1280 × 720 with 2 samples per axis |
 | `--profile final` | 1920 × 1080 with 2 samples per axis |
+| `--profile 4k` | 3840 × 2160 with 2 samples per axis, rendered internally at 7680 × 4320 |
 | `--width W`, `--ss N` | Override the profile. Width is a multiple of 16, height follows 16:9. Use 1 or 2 for supersampling. |
 | `--frame N` | Render only index N. Cannot be combined with a range or step. |
 | `--from A --to B --step S` | Select A, A + S, … strictly below B. Defaults to the whole take with step 1. Skipping frames preserves their original indices and times. |
@@ -69,7 +87,24 @@ Set `duration` in seconds and `fps` as an integer (default 30). Their product mu
 { "keys": [[0, 22], [10, 382]], "ease": "linear" }
 ```
 
-The Harbor palette supports `look.route` values `trail` (completed pushes in gold, remaining pushes in orange), `full` (all gold) and `hidden`. The board defaults to `off`. A `replay` board accepts any of the four corners, `widthFraction` of frame width and `marginFraction` of frame height. Height is capped at 32% of the image. Phase 3 shows all selected nodes throughout the shot. Rail cameras and progressive reveals are future work.
+**Rail** moves the camera along a centripetal Catmull–Rom spline. Use at least two keys. Each `anchor` names a `solution[N]` arrival or `graph.center`. Solution index zero is the initial state. Add a three-component `offset` in world axes (Y up) to locate the eye. Aim at `lookAt` (defaults to the anchor) plus an optional `lookOffset`. Keep the camera clear of its target. The baked orientation carries the previous frame's right axis along the changing sightline to avoid flips.
+
+```json
+{
+  "t": 7, "anchor": "solution[45]", "offset": [3.5, 1.6, 2.6],
+  "lookAt": "solution[45]", "hold": 0.65, "ease": "inout"
+}
+```
+
+Set `t` in seconds to pin an arrival. The first and last times default to zero and the take duration. The camera splits unpinned intervals by sampled arc length after reserving any `hold` time. Use `ease` values `linear`, `in` to slow on arrival, `out` to accelerate on departure or `inout` for both. Holds stop the eye and target. The FOV curve runs independently. Pin both ends of a stationary pan.
+
+### Growth and styling
+
+`reveal.type` defaults to `all`. To animate expansion, choose `breadth-first` for shortest directed push depth or `discovery` for the order the scene builder added nodes. Set `fraction` to a nondecreasing scalar curve from 0 to 1. Zero retains the root. The camera fits the settled scene once. A new node scales up over `fadeSeconds` (default 0.3) while links extend from earlier endpoints. Allow this much time after the last key for the final branches to finish growing.
+
+Choose `look.palette` of `harbor` (default) or `aurora`. Optional `look.colors` accepts `#RRGGBB` overrides for `background`, `haze`, `reachable`, `dead`, `unknown`, `completed` and `ahead`. Adjust `edgeOpacity` and `glow` from 0 to 3 or `nodeScale` from 0.25 to 2. All three default to 1. Set `look.route` to `trail` (completed and remaining pushes in separate colors), `full` (all in the completed color) or `hidden`.
+
+The board defaults to `off`. A `replay` board accepts any of the four corners, `widthFraction` of frame width and `marginFraction` of frame height. Height is capped at 32% of the image.
 
 ## Optional MP4 preview
 

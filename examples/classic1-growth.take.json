@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "scene": "classic1.scene.json",
+  "duration": 16,
+  "fps": 60,
+  "aspect": "16:9",
+  "reveal": {
+    "type": "breadth-first",
+    "fraction": {
+      "keys": [[0, 0], [2, 0.006], [11, 0.85], [13, 1]],
+      "ease": "spline"
+    },
+    "fadeSeconds": 0.3
+  },
+  "camera": {
+    "type": "orbit",
+    "target": "graph.center",
+    "fit": "whole-scene",
+    "margin": 0.055,
+    "yawDeg": {
+      "keys": [[0, -35], [16, 52]],
+      "ease": "linear"
+    },
+    "pitchDeg": 14,
+    "fovDeg": 42
+  },
+  "look": {
+    "palette": "harbor",
+    "route": "full",
+    "nodeScale": 1.15,
+    "glow": 0.85
+  },
+  "board": {
+    "type": "off"
+  }
+}

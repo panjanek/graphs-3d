@@ -11,6 +11,11 @@ internal sealed record SceneSettings(int MaxNodes = 10000, int Seed = 11, int It
     SolveMode Mode = SolveMode.Auto, int MaxExpanded = 500000, int MaxSideMoves = int.MaxValue,
     bool StopAtDeadlocks = false, float EdgeLength = 1)
 {
+    internal GameGraph<Position, Push> BuildGraph(SokobanGame game, Replay replay, CancellationToken token) =>
+        GraphBuilder.Build(game, game.IsTerminal, MaxNodes, replay.Positions, token,
+            expandFromRoute: true, maxSideMoves: MaxSideMoves,
+            deadEnd: StopAtDeadlocks ? game.CreateDeadlockTest() : null);
+
     internal string Key(SokobanGame game)
     {
         string key = SceneCache.Key(game, MaxNodes, Seed, Iterations);
@@ -63,9 +68,7 @@ internal sealed class SceneBuilder(SokobanGame game, SceneSettings settings, Tex
         var replay = Solve();
         validate?.Invoke(replay);
         var timer = Stopwatch.StartNew();
-        var graph = GraphBuilder.Build(game, game.IsTerminal, settings.MaxNodes, replay.Positions, token,
-            expandFromRoute: true, maxSideMoves: settings.MaxSideMoves,
-            deadEnd: settings.StopAtDeadlocks ? game.CreateDeadlockTest() : null);
+        var graph = settings.BuildGraph(game, replay, token);
         output.WriteLine($"Built {graph.Nodes.Count} nodes, {graph.Edges.Count} directed edges in {timer.Elapsed.TotalSeconds:F2}s.");
         timer.Restart();
         UseGpu();

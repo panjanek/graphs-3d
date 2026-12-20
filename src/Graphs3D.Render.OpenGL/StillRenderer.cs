@@ -19,18 +19,34 @@ public sealed class StillRenderer : IDisposable
     private readonly GpuProgram nodes = new("node.vert", "node.frag");
     private readonly Storage points;
     private readonly Storage links;
+    private readonly Storage births;
     private readonly int vao = GL.GenVertexArray();
     private Framebuffer? buffer;
     private SKBitmap? pixels, frame;
 
-    public StillRenderer(Scene scene)
+    public StillRenderer(Scene scene, GraphStyle? style = null, float[]? birthTimes = null, float fadeSeconds = 0)
     {
         this.scene = scene;
         points = Storage.Upload(scene.Points);
         links = Storage.Upload(scene.Links);
+        births = Storage.Upload(birthTimes ?? Array.Empty<float>());
+        foreach (var shader in new[] { sky, nodes, edges })
+        {
+            (style ?? GraphStyle.Harbor).Apply(shader);
+            shader.Set("growing", birthTimes == null ? 0 : 1);
+            shader.Set("fadeSeconds", fadeSeconds);
+        }
     }
 
     public void WritePng(Stream stream, StillOptions options, IBoardOverlay? board = null)
+    {
+        using var pixmap = Draw(options, board).PeekPixels();
+        if (!pixmap.Encode(stream, new SKPngEncoderOptions(SKPngEncoderFilterFlags.Sub, 2)))
+            throw new IOException("PNG encoding failed.");
+    }
+
+    /// <summary>The renderer owns the returned bitmap. Consume it before the next draw.</summary>
+    public SKBitmap Draw(StillOptions options, IBoardOverlay? board = null)
     {
         int width = options.Width, height = options.Height;
         int w = checked(width * options.Samples), h = checked(height * options.Samples);
@@ -53,6 +69,7 @@ public sealed class StillRenderer : IDisposable
         GL.BindVertexArray(vao);
         points.Bind(0);
         links.Bind(1);
+        births.Bind(2);
         GL.Disable(EnableCap.DepthTest);
         GL.Disable(EnableCap.Blend);
         camera.Apply(sky, options, scene);
@@ -105,9 +122,7 @@ public sealed class StillRenderer : IDisposable
             board?.Draw(canvas, width, height, options.Push);
         }
 
-        using var pixmap = frame.PeekPixels();
-        if (!pixmap.Encode(stream, new SKPngEncoderOptions(SKPngEncoderFilterFlags.Sub, 2)))
-            throw new IOException("PNG encoding failed.");
+        return frame;
     }
 
     public void Dispose()
@@ -118,6 +133,7 @@ public sealed class StillRenderer : IDisposable
         frame?.Dispose();
         points.Dispose();
         links.Dispose();
+        births.Dispose();
         sky.Dispose();
         edges.Dispose();
         nodes.Dispose();

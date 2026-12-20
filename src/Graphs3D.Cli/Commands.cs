@@ -12,6 +12,7 @@ public static class Commands
         g3d list
         g3d recipe check take.json
         g3d bake take.json
+        g3d strip take.json --out strip.png
         g3d take take.json --out DIR                   See 'g3d take --help' for options.
         g3d render <level-id|map.txt> --out image.png    See 'g3d render --help' for options.
         g3d solve <level-id|map.txt> [--mode auto|optimal] [--max-expanded N]
@@ -41,7 +42,7 @@ public static class Commands
             }
 
             if (args[0] == "render") return RenderCommand.Run(args, output, token);
-            if (args[0] is "recipe" or "bake" or "take") return TakeCommand.Run(args, output, token);
+            if (args[0] is "recipe" or "bake" or "take" or "strip") return TakeCommand.Run(args, output, token);
             if (args.Length < 2 || args[0] != "solve" || args[1].StartsWith('-'))
                 throw new ArgumentException("Unknown command or missing arguments. See 'g3d --help'.");
 

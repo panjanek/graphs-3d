@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "scene": "classic1.scene.json",
+  "duration": 12,
+  "fps": 60,
+  "aspect": "16:9",
+  "reveal": {
+    "type": "all"
+  },
+  "camera": {
+    "type": "rail",
+    "spline": {
+      "type": "catmull-rom",
+      "alpha": 0.5
+    },
+    "pace": "arc-length",
+    "fovDeg": {
+      "keys": [[0, 52], [7, 45], [7.65, 45], [12, 50]],
+      "ease": "spline"
+    },
+    "keys": [
+      {
+        "t": 0,
+        "anchor": "solution[36]",
+        "offset": [-5, 3, 8],
+        "lookAt": "solution[40]",
+        "ease": "out"
+      },
+      {
+        "anchor": "solution[40]",
+        "offset": [-1, 2.6, 5],
+        "lookAt": "solution[43]"
+      },
+      {
+        "t": 7,
+        "anchor": "solution[45]",
+        "offset": [3.5, 1.6, 2.6],
+        "lookAt": "solution[45]",
+        "hold": 0.65,
+        "ease": "inout"
+      },
+      {
+        "t": 12,
+        "anchor": "solution[50]",
+        "offset": [6, 3, 8],
+        "lookAt": "solution[47]",
+        "ease": "in"
+      }
+    ]
+  },
+  "look": {
+    "palette": "aurora",
+    "colors": { "completed": "#FFC863" },
+    "edgeOpacity": 0.78,
+    "glow": 1.25,
+    "route": "full"
+  },
+  "board": {
+    "type": "off"
+  }
+}

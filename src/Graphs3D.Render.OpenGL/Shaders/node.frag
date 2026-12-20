@@ -13,8 +13,8 @@ void main() {
     vec3 perpendicular=ray*travel-center;
     float h=radius*radius-dot(perpendicular,perpendicular);
     bool marker = highlight==3;
-    vec3 ink=tag>0 ? routeColor(float(tag)) : (tag==-1 ? vec3(.16,.88,.86) :
-             (tag==-2 ? vec3(.94,.38,.38) : vec3(.33,.64,.91)));
+    vec3 ink=tag>0 ? routeColor(float(tag)) : (tag==-1 ? reachableColor :
+             (tag==-2 ? deadColor : unknownColor));
     float fade=visibility(center.z);
     if(tag>0) fade=closeView!=0 ? clamp(visibility(center.z)*1.6,0.0,1.0) : 1;
     if(marker) {
@@ -26,7 +26,7 @@ void main() {
         vec2 delta=abs(px-center.xy*focal/center.z);
         float d=length(delta);
         float r=radius*focal/center.z;
-        float halo=exp(-d/r)*(marker ? 1.12 : .74);
+        float halo=exp(-d/r)*(marker ? 1.12 : .74)*glowAmount;
         float ring=0;
         if(marker || tag==1 || tag==pathLength) {
             float edge = tag==pathLength && !marker ? delta.x+delta.y-2.25*r : d-1.58*r;

@@ -11,9 +11,9 @@ namespace Graphs3D.Cli.Takes;
 internal readonly record struct TakeFrame(double Time, FrameView View, ReplaySample Replay);
 
 /// <summary>Camera and replay samples at absolute frame indices, independent of resolution and selection.</summary>
-internal sealed record TakePlan(int Version, string Key, int Fps, TakeFrame[] Frames)
+internal sealed record TakePlan(int Version, string Key, int Fps, TakeFrame[] Frames, float[]? Births)
 {
-    private const int CurrentVersion = 1;
+    private const int CurrentVersion = 3;
     private static readonly JsonSerializerOptions Json = new(Recipe.Json)
     {
         IgnoreReadOnlyProperties = true,
@@ -51,7 +51,8 @@ internal sealed record TakePlan(int Version, string Key, int Fps, TakeFrame[] Fr
                 }
             }
         }
-        var plan = new TakePlan(CurrentVersion, key, recipe.Fps, Build(recipe, scene, replay, token));
+        var plan = new TakePlan(CurrentVersion, key, recipe.Fps, Build(recipe, scene, replay, token),
+            recipe.Growth?.Bake(recipe, scene, replay, token));
         Export.WriteFile(directory, name, stream => JsonSerializer.Serialize(stream, plan, Json));
         string fingerprint = HashFile(path);
         Export.WriteFile(directory, Path.GetFileName(checksum), stream => stream.Write(Encoding.ASCII.GetBytes(fingerprint)));
@@ -65,12 +66,20 @@ internal sealed record TakePlan(int Version, string Key, int Fps, TakeFrame[] Fr
         var clock = recipe.Motion is { } m
             ? new ReplayClock(recipe.Game, replay, m.Start, m.End, m.WalkWeight, m.PushWeight) : null;
         var frames = new TakeFrame[recipe.Count];
-        var (center, distance) = track.Follow ? (Vector3.Zero, 0f) : FitOrbit(recipe, scene, token);
+        track.ValidateAnchors(replay);
+        var rail = track.Keys == null ? null : new Rail(track.Keys, scene);
+        var (center, distance) = track.Type == "orbit" ? FitOrbit(recipe, scene, token) : (Vector3.Zero, 0f);
         for (int i = 0; i < frames.Length; i++)
         {
             token.ThrowIfCancellationRequested();
             double time = (double)i / recipe.Fps;
             var sample = clock?.At(time) ?? default;
+            if (rail != null)
+            {
+                var view = rail.At(time, track.Fov.At(time), i == 0 ? null : frames[i - 1].View);
+                frames[i] = new(time, view, sample);
+                continue;
+            }
             float yaw = track.Yaw.At(time);
             var offset = Offset(yaw, track.Pitch.At(time));
             var target = center;
@@ -121,7 +130,7 @@ internal sealed record TakePlan(int Version, string Key, int Fps, TakeFrame[] Fr
         // bound the same linear projection constraints at constant cost per frame.
         var center = (min + max) * .5f;
         var extents = max - center;
-        var bounds = scene.Points.Length <= 128 ? scene.Points.Select(p => p.Xyz - center).ToArray()
+        var bounds = (long)scene.Points.Length * recipe.Count <= 30_000_000 ? scene.Points.Select(p => p.Xyz - center).ToArray()
             : Enumerable.Range(0, 8).Select(i => new Vector3(
                 (i & 1) == 0 ? extents.X : -extents.X,
                 (i & 2) == 0 ? extents.Y : -extents.Y,

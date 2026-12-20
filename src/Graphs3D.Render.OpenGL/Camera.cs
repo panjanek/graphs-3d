@@ -5,9 +5,9 @@ namespace Graphs3D.Render.OpenGL;
 public sealed record StillOptions(int Width = 1920, int Height = 1080, int Samples = 2,
     float Yaw = 0, float Pitch = 0, float? FollowDistance = null, int Push = 0,
     bool ShowRoute = true, bool ShowBoard = true, FrameView? View = null,
-    float EdgeFraction = 0, bool ShowMarker = true, bool Trail = true);
+    float EdgeFraction = 0, bool ShowMarker = true, bool Trail = true, float Time = 0);
 
-public readonly record struct FrameView(Vector3 Eye, Vector3 Target, float Yaw, float Fov);
+public readonly record struct FrameView(Vector3 Eye, Vector3 Target, float Yaw, float Fov, Vector3? Right = null);
 
 internal readonly record struct Camera(Vector3 Eye, Vector3 Right, Vector3 Up, Vector3 Forward,
     float Focal, float Distance)
@@ -21,7 +21,7 @@ internal readonly record struct Camera(Vector3 Eye, Vector3 Right, Vector3 Up, V
             float heading = MathHelper.DegreesToRadians(view.Yaw);
             // Project the unwrapped yaw's right axis onto the view plane. This
             // stays continuous even at vertical pitch and while the eye lags.
-            var horizontal = new Vector3(MathF.Cos(heading), 0, -MathF.Sin(heading));
+            var horizontal = view.Right ?? new Vector3(MathF.Cos(heading), 0, -MathF.Sin(heading));
             var vertical = Vector3.Cross(horizontal, direction).Normalized();
             return new(view.Eye, Vector3.Cross(direction, vertical), vertical, direction,
                 .5f * options.Height / MathF.Tan(MathHelper.DegreesToRadians(view.Fov * .5f)), delta.Length);
@@ -94,6 +94,7 @@ internal readonly record struct Camera(Vector3 Eye, Vector3 Right, Vector3 Up, V
         program.Set("focal", Focal);
         program.Set("distanceScale", Distance);
         program.Set("samples", (float)options.Samples);
+        program.Set("frameTime", options.Time);
         program.Set("cursor", options.Trail ? options.Push + 1f + options.EdgeFraction : scene.Route.Length);
         program.Set("markerVisible", options.ShowMarker ? 1 : 0);
         program.Set("markerPosition", scene.Marker(options.Push, options.EdgeFraction));

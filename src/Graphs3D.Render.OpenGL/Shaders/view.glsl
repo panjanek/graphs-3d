@@ -1,4 +1,15 @@
 layout(std430,binding=0) readonly buffer Nodes { vec4 points[]; };
+layout(std430,binding=2) readonly buffer BirthTimes { float births[]; };
+uniform int growing;
+uniform float frameTime, fadeSeconds;
+uniform vec3 backgroundColor, hazeColor, reachableColor, deadColor, unknownColor, completedColor, aheadColor;
+uniform float edgeOpacity, glowAmount, nodeScale;
+
+float growth(int id) {
+    if (growing==0) return 1.0;
+    float age=frameTime-births[id];
+    return fadeSeconds==0.0 ? step(0.0,age) : smoothstep(0.0,fadeSeconds,age);
+}
 uniform vec3 eye, rightAxis, upAxis, forwardAxis;
 uniform vec2 size;
 uniform float focal, distanceScale, samples, density, crowding;
@@ -24,9 +35,9 @@ float visibility(float z) {
 
 float scale() { return size.y / 1080.0; }
 vec3 routeColor(float index) {
-    return index <= cursor ? vec3(1.0,0.83,0.47) : vec3(1.0,0.51,0.12);
+    return index <= cursor ? completedColor : aheadColor;
 }
 vec3 sky(vec2 uv) {
     vec2 d=(uv-vec2(0.52,0.54))*vec2(1.32,1);
-    return vec3(0.012,0.027,0.060) + vec3(0.041,0.097,0.132)*exp(-4.5*dot(d,d));
+    return mix(backgroundColor,hazeColor,exp(-4.5*dot(d,d)));
 }
