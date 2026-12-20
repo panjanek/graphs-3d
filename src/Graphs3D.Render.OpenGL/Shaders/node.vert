@@ -1,5 +1,6 @@
 #version 450 core
 #include view.glsl
+#include instances.glsl
 flat out vec3 center;
 flat out float radius;
 flat out int tag;
@@ -9,9 +10,10 @@ uniform int markerVisible;
 flat out float haloOpacity;
 void main() {
     bool marker = highlight==3;
-    float amount = marker ? 1.0 : growth(gl_InstanceID);
+    int id=marker ? 0 : (highlight>0 ? route[gl_InstanceID] : instanceId(false));
+    float amount = marker ? 1.0 : growth(id);
     if (amount<=0.001) { gl_Position=vec4(0,0,2,1); return; }
-    vec4 node = marker ? vec4(markerPosition,1) : points[gl_InstanceID];
+    vec4 node = marker ? vec4(markerPosition,1) : points[id];
     haloOpacity = highlight==2 && markerVisible!=0 ? smoothstep(0.0,0.35,distance(node.xyz,markerPosition)) : 1.0;
     center = camera(node.xyz);
     tag = int(node.w);

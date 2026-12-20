@@ -128,7 +128,7 @@ internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, in
 
     private static GraphStyle ReadStyle(JsonElement look)
     {
-        Fields(look, "look", "palette", "route", "colors", "edgeOpacity", "nodeScale", "glow");
+        Fields(look, "look", "palette", "route", "colors", "edgeOpacity", "nodeScale", "glow", "linkFraction");
         var style = Choice(look, "palette", "harbor", "aurora") == "harbor" ? GraphStyle.Harbor : GraphStyle.Aurora;
         if (look.TryGetProperty("colors", out var colors))
         {
@@ -153,6 +153,7 @@ internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, in
         return style with
         {
             EdgeOpacity = (float)Get(look, "edgeOpacity", 0, 3, 1),
+            LinkFraction = (float)Get(look, "linkFraction", 0, 1, 1),
             Glow = (float)Get(look, "glow", 0, 3, 1),
             NodeScale = (float)Get(look, "nodeScale", .25, 2, 1)
         };

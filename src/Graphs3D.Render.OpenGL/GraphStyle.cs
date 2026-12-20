@@ -3,7 +3,8 @@ using OpenTK.Mathematics;
 namespace Graphs3D.Render.OpenGL;
 
 public sealed record GraphStyle(Vector3 Background, Vector3 Haze, Vector3 Reachable, Vector3 Dead,
-    Vector3 Unknown, Vector3 Completed, Vector3 Ahead, float EdgeOpacity = 1, float Glow = 1, float NodeScale = 1)
+    Vector3 Unknown, Vector3 Completed, Vector3 Ahead, float EdgeOpacity = 1, float Glow = 1, float NodeScale = 1,
+    float LinkFraction = 1)
 {
     public static readonly GraphStyle Harbor = new(
         new(.012f, .027f, .060f), new(.053f, .124f, .192f), new(.16f, .88f, .86f),

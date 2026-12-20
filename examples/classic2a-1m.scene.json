@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "game": { "type": "sokoban", "level": "classic2a" },
+  "solve": { "type": "auto", "maxExpanded": 500000 },
+  "graph": { "type": "solution-neighborhood", "maxNodes": 1000000 },
+  "layout": { "type": "force", "seed": 11, "iterations": 400 }
+}

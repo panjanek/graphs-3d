@@ -8,7 +8,8 @@ The [standalone .NET 10 CLI](src/Graphs3D.Cli/README.md) solves levels and expor
 graphs on the CPU. Use OpenGL 4.5 for a still or [animate a JSON recipe](examples/README.md)
 as a sequence of numbered PNGs. Fly past solution nodes on a spline, watch the graph
 expand, follow the solution with a synchronized board, or orbit the scene.
-All four shots can share one cached layout.
+All four shots can share one cached layout. The [large graph guide](examples/PERFORMANCE.md)
+covers a million-position Classic 2a flyby, GPU timings and culling.
 
 ```powershell
 dotnet run -c Release --project src/Graphs3D.Cli -- solve online45 --out runs/online45

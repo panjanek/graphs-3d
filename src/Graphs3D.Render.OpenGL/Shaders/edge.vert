@@ -1,12 +1,12 @@
 #version 450 core
 #include view.glsl
-layout(std430,binding=1) readonly buffer Edges { ivec2 links[]; };
+#include instances.glsl
 flat out vec2 a, b;
 flat out int kind;
 out float rank;
 uniform int highlight;
 void main() {
-    ivec2 pair = links[gl_InstanceID];
+    ivec2 pair = highlight==1 ? ivec2(route[gl_InstanceID], route[gl_InstanceID+1]) : linkAt(instanceId(true));
     float first=growth(pair.x), second=growth(pair.y);
     if (min(first,second)<=0.001) { gl_Position=vec4(0,0,2,1); return; }
     vec4 from = points[pair.x], to = points[pair.y];
@@ -40,7 +40,9 @@ void main() {
     vec3 endPoint=corner.x<0 ? p : q;
     // Perspective-correct interpolation keeps the trail boundary under the marker.
     rank = corner.x<0 ? from.w : to.w;
-    float margin = (kind==1 ? 17.0 : 4.0)*scale() + 1;
+    // Cover the widest point on the strip and its antialiased edge.
+    float zoom=clamp(distanceScale/min(p.z,q.z),0.25,2.4);
+    float margin=kind==1 ? 17.0*scale()+1 : linkWidth(zoom)+0.6/samples;
     // Keep endpoint depths at their exact screen coordinates.
     vec2 offset = normal * corner.y * margin;
     gl_Position=clipPosition(endPoint);

@@ -1,0 +1,79 @@
+#version 450 core
+#include view.glsl
+layout(local_size_x=128) in;
+layout(std430,binding=4) buffer Masks { uvec4 masks[]; };
+layout(std430,binding=5) buffer Counts { uint counts[]; };
+layout(std430,binding=6) writeonly buffer Commands { uvec4 draw[]; };
+layout(std430,binding=7) writeonly buffer Visible { int visible[]; };
+uniform int nodeGroups, groupCount, scatter;
+shared uint bits[4];
+
+bool keepNode(int id) {
+    vec4 point=points[id];
+    if (pathLength>0 && point.w>0) return false;
+    float amount=growth(id);
+    if (amount<=0.001) return false;
+    vec3 p=camera(point.xyz);
+    if (p.z<=nearPlane || (closeView!=0 && visibility(p.z)<0.004)) return false;
+    float r=clamp(0.072*focal/p.z,(1.15-0.37*crowding)*scale(),26*scale());
+    vec2 limit=size*0.5+vec2(r*amount*nodeScale*1.65+2);
+    return all(lessThanEqual(abs(p.xy)*focal,limit*p.z));
+}
+
+bool keepLink(int id) {
+    ivec2 pair=linkAt(id);
+    if (min(growth(pair.x),growth(pair.y))<=0.001) return false;
+    vec4 from=points[pair.x], to=points[pair.y];
+    if (pathLength>0 && min(from.w,to.w)>0 && abs(from.w-to.w)==1) return false;
+    vec3 p=camera(from.xyz), q=camera(to.xyz);
+    if (max(p.z,q.z)<=nearPlane) return false;
+    // Test the full segment against each padded plane. Both centers can be
+    // offscreen or one can lie behind the eye while the link crosses the view.
+    vec2 limit=size*0.5+vec2(4*scale()+2);
+    if (any(greaterThan(min(p.xy*focal-limit*p.z,q.xy*focal-limit*q.z),vec2(0)))) return false;
+    if (any(greaterThan(min(-p.xy*focal-limit*p.z,-q.xy*focal-limit*q.z),vec2(0)))) return false;
+    // Even the strongest allowed background link rounds to zero opacity here.
+    if (closeView!=0 && min(p.z,q.z)>distanceScale && visibility(min(p.z,q.z))<0.0001) return false;
+    return true;
+}
+
+void main() {
+    uint g=gl_WorkGroupID.x+gl_WorkGroupID.y*gl_NumWorkGroups.x;
+    if (g>=uint(groupCount)) return;
+    uint lane=gl_LocalInvocationID.x;
+    bool edge=g>=uint(nodeGroups);
+    int id=int(g*128+lane)-(edge ? nodeGroups*128 : 0);
+    uint word=lane/32, bit=1u<<(lane%32);
+    if (scatter==0) {
+        if (lane<4) bits[lane]=0;
+        barrier();
+        bool keep=edge ? (id<linkCount && keepLink(id)) : (id<nodeCount && keepNode(id));
+        if (keep) atomicOr(bits[word],bit);
+        barrier();
+        if (lane==0) {
+            masks[g]=uvec4(bits[0],bits[1],bits[2],bits[3]);
+            counts[g]=uint(bitCount(bits[0])+bitCount(bits[1])+bitCount(bits[2])+bitCount(bits[3]));
+        }
+        return;
+    }
+
+    uint nodes=counts[nodeGroups-1], links=counts[groupCount-1]-nodes;
+    // Reserve only a quarter of the worst-case index space. For dense
+    // views issue a full draw instead, never truncate a visibility list.
+    bool allNodes=nodes>uint(nodeCount/4), allLinks=links>uint(linkCount/4);
+    if (g==0 && lane==0) {
+        draw[0]=uvec4(6,allNodes ? uint(nodeCount) : nodes,0,0);
+        draw[1]=uvec4(6,allLinks ? uint(linkCount) : links,0,0);
+        draw[2]=uvec4(nodes,links,0,0);
+    }
+    if (edge ? allLinks : allNodes) return;
+    uvec4 mask=masks[g];
+    if ((mask[word]&bit)==0u) return;
+    // Prefix of the workgroup and the preceding bits keeps transparent
+    // primitives in the exact input order, regardless of scheduling.
+    uint slot=g==0 ? 0u : counts[g-1];
+    if (edge) slot=slot-nodes+uint(nodeCount/4);
+    for (uint j=0;j<word;j++) slot+=uint(bitCount(mask[j]));
+    slot+=uint(bitCount(mask[word]&(bit-1u)));
+    visible[slot]=id;
+}

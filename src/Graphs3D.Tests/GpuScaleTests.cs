@@ -1,0 +1,137 @@
+using Graphs3D.Core;
+using Graphs3D.Render.OpenGL;
+using OpenTK.Graphics.OpenGL4;
+using OpenTK.Mathematics;
+using OpenTK.Windowing.Desktop;
+
+namespace Graphs3D.Tests;
+
+public class GpuScaleTests
+{
+    [Test, Explicit("Requires a desktop OpenGL 4.5 driver"), NonParallelizable, Platform("Win")]
+    public void ScanLayoutAndIndirectDrawing()
+    {
+        // NUnit owns the main thread. Keep the Windows GL context and every
+        // command, including disposal, on the same test worker.
+        bool check = GLFWProvider.CheckForMainThread;
+        try
+        {
+            GLFWProvider.CheckForMainThread = false;
+            using var context = new OffscreenContext();
+            CompareScan();
+            CompareForces();
+            CompareCulling();
+            CompareDenseFallback();
+        }
+        finally { GLFWProvider.CheckForMainThread = check; }
+    }
+
+    private static void CompareScan()
+    {
+        using var scan = new PrefixScan();
+        foreach (int n in new[] { 1, 1024, 1025, 32831, 524288 })
+        {
+            var data = new uint[PrefixScan.BytesFor(n) / 4];
+            for (int i = 0; i < n; i++) data[i] = (uint)(i % 7);
+            using var storage = Storage.Upload(data);
+            scan.Run(storage, n);
+            GL.MemoryBarrier(MemoryBarrierFlags.BufferUpdateBarrierBit);
+            storage.Read(data);
+            uint sum = 0;
+            for (int i = 0; i < n; i++)
+            {
+                sum += (uint)(i % 7);
+                if (data[i] != sum) Assert.Fail($"Scan({n}) at {i}: expected {sum}, got {data[i]}");
+            }
+        }
+    }
+
+    private static void CompareForces()
+    {
+        // A chain long enough to wrap the grid. Check the first step
+        // against direct, unbinned all-pairs repulsion on the CPU.
+        const int n = 2311;
+        var graph = new GameGraph<int, int>(Enumerable.Range(0, n).Select(i =>
+            new GraphNode<int>(i, i, false, Reachability.Reachable)).ToArray(),
+            Enumerable.Range(1, n - 1).Select(i => new Edge<int>(i - 1, i, i)).ToArray(), [0]);
+        var points = Scene.Prepare(graph, 11).Points;
+        var stats = new RenderStats();
+        var result = ForceLayout.Bake(graph, 11, 1, stats: stats);
+        Assert.That(stats.MaxBinOccupancy[0], Is.Positive);
+        for (int i = 0; i < n; i += 13)
+        {
+            var p = points[i].Xyz;
+            Vector3 spring = default, repel = default;
+            int degree = 0;
+            for (int j = 0; j < n; j++)
+            {
+                var d = p - points[j].Xyz;
+                if (Math.Abs(j - i) == 1)
+                {
+                    degree++;
+                    spring -= d * (1 - .9f / Math.Max(.001f, d.Length));
+                }
+                if (d.LengthSquared >= 2.15f * 2.15f) continue;
+                float inv = 1 / MathF.Sqrt(d.LengthSquared + .022f);
+                repel += d * (inv * inv * inv - .1f);
+            }
+            var v = (spring + repel * .235f) * (.11f / MathF.Sqrt(degree));
+            v *= Math.Min(1, .32f / Math.Max(.0001f, v.Length));
+            Assert.That((p + v - result.Points[i].Xyz).Length, Is.LessThan(.0001f), $"Node {i}");
+            Assert.That(result.Points[i].W, Is.EqualTo(points[i].W));
+        }
+    }
+
+    private static void CompareCulling()
+    {
+        // Empty background, a link crossing the view with neither endpoint
+        // visible, a near-plane crossing and a partial final workgroup.
+        var points = Enumerable.Repeat(new Vector4(120, 0, 0, 0), 65559).ToArray();
+        points[0] = new(0, 0, 0, 1);
+        points[1] = new(-6, 0, 0, 2);
+        points[2] = new(-10, .4f, 0, -1);
+        points[65538] = new(10, .4f, 0, -1);
+        points[65539] = new(0, .35f, 6, 0);
+        points[65540] = new(.4f, .35f, 0, 0);
+        var links = Enumerable.Range(3, 500).Select(i => new Link(i, i + 1)).ToList();
+        links.AddRange([new(0, 1), new(2, 65538), new(65539, 65540)]);
+        var scene = new Scene(points, links.ToArray(), [0, 1]);
+        var births = Enumerable.Repeat(.2f, points.Length).ToArray();
+        var stats = new RenderStats();
+        using var direct = new StillRenderer(scene, birthTimes: births, fadeSeconds: .5f, culling: Culling.Off);
+        using var compact = new StillRenderer(scene, birthTimes: births, fadeSeconds: .5f, stats: stats, culling: Culling.On);
+        foreach (float time in new[] { 0f, .45f, 1f })
+        foreach (bool route in new[] { false, true })
+        {
+            var options = new StillOptions(320, 180, 1, ShowRoute: route, Time: time,
+                View: new FrameView(new(0, 0, 5), Vector3.Zero, 0, 45));
+            var expected = direct.Draw(options).Bytes;
+            var actual = compact.Draw(options).Bytes;
+            Assert.That(actual.AsSpan().SequenceEqual(expected), Is.True, $"Frame at {time}s, route={route}");
+            var frame = stats.Frames[^1];
+            Assert.That(frame.Links, Is.LessThan(10));
+            if (time == 1 && route) Assert.That(frame.Links, Is.EqualTo(2));
+        }
+    }
+
+    private static void CompareDenseFallback()
+    {
+        foreach (int n in new[] { 1, 257 })
+        {
+            var points = Enumerable.Range(0, n).Select(i =>
+                new Vector4(i % 16 * .1f - .8f, i / 16 * .1f - .8f, 0, i == 0 ? 1 : 0)).ToArray();
+            var links = Enumerable.Range(1, n - 1).Select(i => new Link(i - 1, i)).ToArray();
+            var scene = new Scene(points, links, [0]);
+            var stats = new RenderStats();
+            var options = new StillOptions(320, 180, 1, FollowDistance: 5);
+            using var direct = new StillRenderer(scene, culling: Culling.Off);
+            using var filtered = new StillRenderer(scene, culling: Culling.On, stats: stats);
+            var expected = direct.Draw(options).Bytes;
+            Assert.That(filtered.Draw(options).Bytes.AsSpan().SequenceEqual(expected), Is.True);
+            var frame = stats.Frames.Single();
+            Assert.That(frame.KeptNodes, Is.EqualTo(n - 1));
+            Assert.That(frame.Nodes, Is.EqualTo(n == 1 ? 0 : n));
+            Assert.That(frame.Links, Is.EqualTo(links.Length));
+        }
+    }
+}

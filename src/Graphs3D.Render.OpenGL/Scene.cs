@@ -29,15 +29,61 @@ public sealed record Scene(Vector4[] Points, Link[] Links, int[] Route)
         return fraction == 0 ? start : Vector3.Lerp(start, Points[Route[push + 1]].Xyz, fraction);
     }
 
+    // Sample once per take, before upload. Preserve all moves incident to the
+    // solution, as well as every node, and leave the physical springs intact.
+    internal Scene SampleLinks(float fraction)
+    {
+        if (fraction == 1) return this;
+        uint threshold = (uint)(fraction * 4294967296d);
+        bool Keep(Link link)
+        {
+            if (Points[link.A].W > 0 || Points[link.B].W > 0) return true;
+            uint x = (uint)link.A * 0x9E3779B9u ^ (uint)link.B * 0x85EBCA6Bu;
+            x = (x ^ (x >> 16)) * 0x7FEB352Du;
+            return (x ^ (x >> 15)) < threshold;
+        }
+        return this with { Links = Links.Where(Keep).ToArray() };
+    }
+
+    // Group by lower endpoint using edge indices. Mark the first occurrence of
+    // each upper endpoint, then emit links in the original stable blend order.
+    internal static Link[] UniqueLinks<TMove>(int count, IReadOnlyList<Edge<TMove>> edges)
+    {
+        var first = new int[count];
+        var next = new int[edges.Count];
+        for (int i = edges.Count - 1; i >= 0; i--)
+        {
+            int a = Math.Min(edges[i].From, edges[i].To);
+            next[i] = first[a];
+            first[a] = i + 1;
+        }
+        var seen = new int[count];
+        int length = 0;
+        for (int a = 0; a < count; a++)
+        {
+            for (int i = first[a] - 1; i >= 0;)
+            {
+                int b = Math.Max(edges[i].From, edges[i].To);
+                int following = next[i] - 1;
+                if (b == a || seen[b] == a + 1) next[i] = -1;
+                else { seen[b] = a + 1; length++; }
+                i = following;
+            }
+        }
+        var links = new Link[length];
+        int j = 0;
+        for (int i = 0; i < next.Length; i++)
+            if (next[i] >= 0)
+            {
+                var (a, b, _) = edges[i];
+                links[j++] = a < b ? new Link(a, b) : new Link(b, a);
+            }
+        return links;
+    }
+
     internal static Scene Prepare<TState, TMove>(GameGraph<TState, TMove> graph, int seed)
     {
-        var unique = new HashSet<Link>();
-        var links = new List<Link>();
-        foreach (var (a, b, _) in graph.Edges)
-        {
-            var link = a < b ? new Link(a, b) : new Link(b, a);
-            if (a != b && unique.Add(link)) links.Add(link);
-        }
+        var links = UniqueLinks(graph.Nodes.Count, graph.Edges);
 
         var points = new Vector4[graph.Nodes.Count];
         for (int i = 0; i < points.Length; i++)
@@ -74,6 +120,6 @@ public sealed record Scene(Vector4[] Points, Link[] Links, int[] Route)
             points[to].Xyz = points[from].Xyz + Scatter() * spread;
             placed[to] = true;
         }
-        return new(points, links.ToArray(), route);
+        return new(points, links, route);
     }
 }

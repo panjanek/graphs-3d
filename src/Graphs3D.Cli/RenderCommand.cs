@@ -12,7 +12,7 @@ internal static class RenderCommand
                    [--width 1920] [--height 1080] [--ss 2]
                    [--push 0] [--view overview|follow] [--distance 5] [--yaw 0] [--pitch 0]
                    [--max-nodes 10000] [--seed 11] [--iterations 400] [--cache DIR]
-                   [--no-board] [--no-route] [--rebake]
+                   [--no-board] [--no-route] [--rebake] [--stats FILE.json] [--cull auto|on|off]
         """;
 
     public static int Run(string[] args, TextWriter output, CancellationToken token)
@@ -28,6 +28,8 @@ internal static class RenderCommand
         bool follow = false, rebake = false;
         float? distance = null;
         var options = new StillOptions();
+        RunStats? stats = null;
+        Culling culling = Culling.Auto;
         var seen = new HashSet<string>();
         for (int i = 2; i < args.Length; i++)
         {
@@ -48,6 +50,8 @@ internal static class RenderCommand
             switch (key)
             {
                 case "--out": path = Value(); break;
+                case "--stats": stats = new RunStats(Value()); break;
+                case "--cull": culling = RunStats.ParseCull(Value()); break;
                 case "--cache": cache = Value(); break;
                 case "--seed": seed = Integer(0, int.MaxValue); break;
                 case "--iterations": iterations = Integer(1, 10000); break;
@@ -81,7 +85,7 @@ internal static class RenderCommand
         var directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
         cache ??= Path.Combine(directory, ".g3d");
         var settings = new SceneSettings(maxNodes, seed, iterations);
-        using var builder = new SceneBuilder(game, settings, output, token);
+        using var builder = new SceneBuilder(game, settings, output, token, stats);
         var (scene, replay) = builder.LoadOrBake(Path.Combine(cache, settings.Key(game) + ".scene"), rebake, route =>
         {
             if (options.Push > route.Pushes) throw new ArgumentException($"--push must be between 0 and {route.Pushes}.");
@@ -89,10 +93,11 @@ internal static class RenderCommand
         token.ThrowIfCancellationRequested();
         builder.UseGpu();
         var timer = Stopwatch.StartNew();
-        using var renderer = new StillRenderer(scene);
+        using var renderer = new StillRenderer(scene, stats: stats?.Graphics, culling: culling);
         Directory.CreateDirectory(directory);
         Export.WriteFile(directory, Path.GetFileName(path), stream =>
             renderer.WritePng(stream, options, new SokobanBoard(game, replay)));
+        stats?.Save(scene, output);
         output.WriteLine($"{scene.Points.Length} nodes, {scene.Links.Length} links, push {options.Push}/{replay.Pushes}. " +
             $"Rendered {options.Width}x{options.Height} in {timer.Elapsed.TotalSeconds:F2}s to {Path.GetFullPath(path)}");
         return 0;

@@ -33,7 +33,6 @@ public static class GraphBuilder
         var ids = new Dictionary<TState, int>();
         var nodes = new List<GraphNode<TState>>();
         var edges = new List<Edge<TMove>>();
-        var incoming = new List<List<int>>();
 
         int Add(TState state, int depth)
         {
@@ -41,7 +40,6 @@ public static class GraphBuilder
             int id = nodes.Count;
             ids.Add(state, id);
             nodes.Add(new(state, depth, false, Reachability.Unreachable));
-            incoming.Add([]);
             return id;
         }
 
@@ -77,14 +75,22 @@ public static class GraphBuilder
                     id = Add(target, expandFromRoute ? int.MaxValue : node.Depth + 1);
                 }
                 edges.Add(new(i, id, move));
-                incoming[id].Add(i);
             }
         }
 
         if (reserved.Count != 0) throw new ArgumentException("Unreachable route position.", nameof(route));
+        // Flat reverse adjacency avoids a list and a backing array per position.
+        // Count into ends, then decrement each end into its own start offset.
+        var incoming = new int[nodes.Count + 1];
+        foreach (var edge in edges) incoming[edge.To]++;
+        for (int i = 1; i < incoming.Length; i++) incoming[i] += incoming[i - 1];
+        var parents = new int[edges.Count];
+        foreach (var edge in edges) parents[--incoming[edge.To]] = edge.From;
+        ReadOnlySpan<int> ParentsOf(int child) => parents.AsSpan(incoming[child], incoming[child + 1] - incoming[child]);
+
         var routeIds = route.Select(state => ids[state]).ToArray();
         for (int i = 1; i < routeIds.Length; i++)
-            if (!incoming[routeIds[i]].Contains(routeIds[i - 1]))
+            if (!ParentsOf(routeIds[i]).Contains(routeIds[i - 1]))
                 throw new ArgumentException($"Missing directed move at route index {i}.", nameof(route));
 
         if (expandFromRoute)
@@ -125,7 +131,7 @@ public static class GraphBuilder
             for (int i = 0; i < nodes.Count; i++)
                 if (seed(nodes[i])) Mark(i);
             while (queue.TryDequeue(out int child))
-                foreach (int parent in incoming[child]) Mark(parent);
+                foreach (int parent in ParentsOf(child)) Mark(parent);
         }
     }
 }

@@ -26,6 +26,8 @@ internal sealed class GpuProgram : IDisposable
                     string source = Read(file);
                     if (source.Contains("#include view.glsl"))
                         source = source.Replace("#include view.glsl", Read("view.glsl"));
+                    if (source.Contains("#include instances.glsl"))
+                        source = source.Replace("#include instances.glsl", Read("instances.glsl"));
                     GL.ShaderSource(shader, source);
                     GL.CompileShader(shader);
                     GL.GetShader(shader, ShaderParameter.CompileStatus, out int compiled);
@@ -65,18 +67,29 @@ internal sealed class Storage : IDisposable
 {
     private const BufferTarget Target = BufferTarget.ShaderStorageBuffer;
     private readonly int handle = GL.GenBuffer();
+    public int Bytes { get; private set; }
+
+    public static Storage Allocate(int bytes)
+    {
+        var buffer = new Storage { Bytes = Math.Max(bytes, 4) };
+        GL.BindBuffer(Target, buffer.handle);
+        GL.BufferData(Target, buffer.Bytes, IntPtr.Zero, BufferUsageHint.DynamicCopy);
+        return buffer;
+    }
 
     public static Storage Upload<T>(T[] data) where T : unmanaged
     {
         var buffer = new Storage();
         GL.BindBuffer(Target, buffer.handle);
         int size = System.Runtime.CompilerServices.Unsafe.SizeOf<T>();
-        if (data.Length > 0) GL.BufferData(Target, checked(data.Length * size), data, BufferUsageHint.StaticDraw);
+        buffer.Bytes = checked(Math.Max(1, data.Length) * size);
+        if (data.Length > 0) GL.BufferData(Target, buffer.Bytes, data, BufferUsageHint.StaticDraw);
         else GL.BufferData(Target, size, IntPtr.Zero, BufferUsageHint.StaticDraw);
         return buffer;
     }
 
     public void Bind(int binding) => GL.BindBufferBase(BufferRangeTarget.ShaderStorageBuffer, binding, handle);
+    public void BindIndirect() => GL.BindBuffer(BufferTarget.DrawIndirectBuffer, handle);
 
     public void Clear()
     {
@@ -84,10 +97,10 @@ internal sealed class Storage : IDisposable
         GL.ClearBufferData(Target, PixelInternalFormat.R32ui, PixelFormat.RedInteger, PixelType.UnsignedInt, IntPtr.Zero);
     }
 
-    public void Read(Vector4[] result)
+    public void Read<T>(T[] result) where T : unmanaged
     {
         GL.BindBuffer(Target, handle);
-        GL.GetBufferSubData(Target, IntPtr.Zero, result.Length * Vector4.SizeInBytes, result);
+        GL.GetBufferSubData(Target, IntPtr.Zero, checked(result.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<T>()), result);
     }
 
     public void Dispose() => GL.DeleteBuffer(handle);

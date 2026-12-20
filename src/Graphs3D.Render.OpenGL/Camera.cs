@@ -5,7 +5,7 @@ namespace Graphs3D.Render.OpenGL;
 public sealed record StillOptions(int Width = 1920, int Height = 1080, int Samples = 2,
     float Yaw = 0, float Pitch = 0, float? FollowDistance = null, int Push = 0,
     bool ShowRoute = true, bool ShowBoard = true, FrameView? View = null,
-    float EdgeFraction = 0, bool ShowMarker = true, bool Trail = true, float Time = 0);
+    float EdgeFraction = 0, bool ShowMarker = true, bool Trail = true, float Time = 0, int Index = 0);
 
 public readonly record struct FrameView(Vector3 Eye, Vector3 Target, float Yaw, float Fov, Vector3? Right = null);
 

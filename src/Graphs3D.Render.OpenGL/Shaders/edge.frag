@@ -21,7 +21,7 @@ void main() {
         color=vec4(mix(glow,vec3(1,.93,.70),0.45*exp(-dist/width)),max(core,halo)*fade);
     } else {
         vec3 ink=mix(kind==-2 ? deadColor : (kind==-1 ? reachableColor : unknownColor),vec3(.55,.65,.82),.25);
-        float w=max(scale()*zoom*(closeView!=0 ? .9 : mix(1.15,0.54,density)),0.32/samples);
+        float w=linkWidth(zoom);
         float cover=clamp((w-dist)*samples+0.5,0,1);
         float opacity=(closeView!=0 ? .33*exp(-1.12*crowding) : mix(0.74,0.27,density)*exp(-1.85*crowding))*fog;
         if (kind==-1) opacity*=1.32;

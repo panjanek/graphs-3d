@@ -1,6 +1,6 @@
 # g3d · Sokoban CLI
 
-The CLI has a separate .NET 10 solution and embeds the GUI's 13 maps. `list`, `solve`, `recipe check` and the tests run on the CPU. Graph layout and rendering use an OpenGL 4.5 core context in a hidden window. They need a graphics driver and desktop session. Tested on Windows with Intel Arc. The original GUI is independent.
+The CLI has a separate .NET 10 solution and embeds the GUI's 13 maps. `list`, `solve`, `recipe check` and the default test suite run on the CPU. Graph layout, rendering and the optional GPU test use an OpenGL 4.5 core context in a hidden window. They need a graphics driver and desktop session. Tested on Windows with Intel Arc. The original GUI is independent.
 
 ## Run from the repository root
 
@@ -69,6 +69,8 @@ Generate full HD versions of the previews above with the published CLI. The comm
 | `--seed N --iterations N` | 11, 400 | Set the initial spatial scatter and number of layout iterations. |
 | `--cache DIR` | `.g3d` beside the PNG | Share the same layout between output directories. |
 | `--rebake` | Off | Rebuild and replace the matching scene. |
+| `--cull auto\|on\|off` | auto | Use GPU filtering for large close views, always run filtering, or draw the full uploaded buffers. |
+| `--stats FILE.json` | Off | Save [per-stage timings, geometry counts and memory estimates](../../examples/PERFORMANCE.md). |
 
 **Graph selection.** The renderer grows branches breadth-first from all solution positions so there is context near late pushes even under a small budget. Each edge represents a legal push. Opposite moves share a single drawn link and spring. The complete `online45` graph has 158 directed moves and 136 visible links. The 3D layout uses connections and repulsion, independent of board coordinates.
 
@@ -125,5 +127,5 @@ A node's `goal` is `reachable` if a directed path leads to any solved node. If t
 - [Sokoban rules](../Graphs3D.Core/Sokoban/SokobanGame.cs) generate one edge per legal push. [Search](../Graphs3D.Core/Sokoban/SokobanSolver.cs) uses a priority queue, best costs per state and deterministic ties. [Bounds](../Graphs3D.Core/Sokoban/PushBounds.cs) combine reverse push distances, minimum-cost matching and deadlock checks.
 - [Replay](../Graphs3D.Core/Sokoban/Replay.cs) reconstructs shortest walks between the chosen pushes, then verifies each action from the original player square.
 - [ReplayClock](../Graphs3D.Core/Sokoban/ReplayClock.cs) and [TakePlan](Takes/TakePlan.cs) sample actions and cameras by absolute time. [FrameSequence](Takes/FrameSequence.cs) checks the output manifest and the digest of each saved PNG on resume.
-- [Render command](RenderCommand.cs) and [scene cache](SceneCache.cs) connect the solver to the [OpenGL renderer](../Graphs3D.Render.OpenGL). The [compute shader](../Graphs3D.Render.OpenGL/Shaders/layout.comp) uses a spatial hash grid for local repulsion. [SokobanBoard](../Graphs3D.Render.OpenGL/SokobanBoard.cs) paints the replay through a separate board overlay interface.
+- [Render command](RenderCommand.cs) and [scene cache](SceneCache.cs) connect the solver to the [OpenGL renderer](../Graphs3D.Render.OpenGL). The [layout](../Graphs3D.Render.OpenGL/Shaders/layout.comp) and [visibility filter](../Graphs3D.Render.OpenGL/Shaders/cull.comp) share a GPU prefix scan. [PngQueue](Takes/PngQueue.cs) overlaps encoding with rendering. [SokobanBoard](../Graphs3D.Render.OpenGL/SokobanBoard.cs) paints the replay through a separate board overlay interface.
 - [Tests](../Graphs3D.Tests) pin the solution sequences and cross-check minimum pushes against complete, unpruned graphs for all seven two-crate maps.

@@ -9,6 +9,8 @@ Run these commands from the repository root in PowerShell with the .NET 10 SDK. 
 
 Two more shots use the same Classic 1 scene. The [growth shot](classic1-growth.take.json) reveals branches over 16 seconds. The [flyby](classic1-flyby.take.json) travels past pushes 36–50 over 12 seconds and pauses at the first goal.
 
+The [Classic 2a flyby](classic2a-1m.take.json) uses [one million positions](classic2a-1m.scene.json) and a fixed sample of side links. See [large graphs and GPU profiling](PERFORMANCE.md) for measurements and comparison commands.
+
 ```powershell
 dotnet publish src/Graphs3D.Cli -c Release -o artifacts/g3d
 $g3d = ".\artifacts\g3d\g3d.exe"
@@ -55,7 +57,10 @@ Try a single frame of Classic 1, then fill a five-second interval around the sam
 | `--frame N` | Render only index N. Cannot be combined with a range or step. |
 | `--from A --to B --step S` | Select A, A + S, … strictly below B. Defaults to the whole take with step 1. Skipping frames preserves their original indices and times. |
 | `--resume` | Check the manifest, verify selected PNGs against `frames.sha256`, and write missing or damaged frames. Use the same profile and overrides as the first run. |
-| `--cache DIR` | Share a cache across recipes or reuse a still layout, e.g. `--cache runs/phase2/.g3d`. The default is `.g3d` beside the take recipe. Available on bake and take. |
+| `--writers N` | Take only. Use 1–8 output buffers for concurrent PNG encoding. By default use up to three within a 128 MiB pool. One buffer serializes drawing and encoding. |
+| `--cull auto\|on\|off` | Take, strip and render. Auto filters large close views and reveals on the GPU. Keep this setting when resuming. |
+| `--stats FILE.json` | Bake, take, strip and render. Save [timings, counts and buffer sizes](PERFORMANCE.md). Use a separate report per run. |
+| `--cache DIR` | Share a cache across recipes or reuse a still layout, e.g. `--cache runs/phase2/.g3d`. The default is `.g3d` beside the take recipe. Available on bake, strip and take. |
 | `bake --rebake` | Replace the settled scene and rebuild the take. Keep a copy of the old scene if you need to match it later. |
 
 Use a separate output directory for each take and profile. The manifest identifies the baked table, renderer build, graphics device, dimensions, sample count and profile. A changed recipe, even an edit to whitespace within the JSON, can give a new take identity. Never discard the scene cache mid-shoot. Recomputing a GPU layout with the same seed can produce slightly different positions.
@@ -103,6 +108,8 @@ Set `t` in seconds to pin an arrival. The first and last times default to zero a
 `reveal.type` defaults to `all`. To animate expansion, choose `breadth-first` for shortest directed push depth or `discovery` for the order the scene builder added nodes. Set `fraction` to a nondecreasing scalar curve from 0 to 1. Zero retains the root. The camera fits the settled scene once. A new node scales up over `fadeSeconds` (default 0.3) while links extend from earlier endpoints. Allow this much time after the last key for the final branches to finish growing.
 
 Choose `look.palette` of `harbor` (default) or `aurora`. Optional `look.colors` accepts `#RRGGBB` overrides for `background`, `haze`, `reachable`, `dead`, `unknown`, `completed` and `ahead`. Adjust `edgeOpacity` and `glow` from 0 to 3 or `nodeScale` from 0.25 to 2. All three default to 1. Set `look.route` to `trail` (completed and remaining pushes in separate colors), `full` (all in the completed color) or `hidden`.
+
+For dense views, `look.linkFraction` selects a fixed fraction of background links from 0 to 1 (default 1). The renderer keeps every link touching the solution, even at zero. All nodes and springs remain in the scene. The same link IDs survive at every frame and across takes using the same settings.
 
 The board defaults to `off`. A `replay` board accepts any of the four corners, `widthFraction` of frame width and `marginFraction` of frame height. Height is capped at 32% of the image.
 

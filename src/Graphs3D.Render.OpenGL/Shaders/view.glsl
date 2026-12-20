@@ -1,5 +1,16 @@
 layout(std430,binding=0) readonly buffer Nodes { vec4 points[]; };
+layout(std430,binding=1) readonly buffer Edges { uint packedLinks[]; };
 layout(std430,binding=2) readonly buffer BirthTimes { float births[]; };
+uniform int nodeCount, linkCount;
+ivec2 linkAt(int id) {
+    uint lo=packedLinks[id];
+    uvec2 ids=uvec2(lo&65535u,lo>>16);
+    if (nodeCount>65536) {
+        uint high=packedLinks[linkCount+id/4] >> ((id%4)*8);
+        ids|=uvec2(high&15u,(high>>4)&15u)<<16;
+    }
+    return ivec2(ids);
+}
 uniform int growing;
 uniform float frameTime, fadeSeconds;
 uniform vec3 backgroundColor, hazeColor, reachableColor, deadColor, unknownColor, completedColor, aheadColor;
@@ -34,6 +45,9 @@ float visibility(float z) {
 }
 
 float scale() { return size.y / 1080.0; }
+float linkWidth(float zoom) {
+    return max(scale()*zoom*(closeView!=0 ? .9 : mix(1.15,0.54,density)),0.32/samples);
+}
 vec3 routeColor(float index) {
     return index <= cursor ? completedColor : aheadColor;
 }

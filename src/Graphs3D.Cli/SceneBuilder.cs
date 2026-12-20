@@ -26,7 +26,8 @@ internal sealed record SceneSettings(int MaxNodes = 10000, int Seed = 11, int It
     }
 }
 
-internal sealed class SceneBuilder(SokobanGame game, SceneSettings settings, TextWriter output, CancellationToken token) : IDisposable
+internal sealed class SceneBuilder(SokobanGame game, SceneSettings settings, TextWriter output, CancellationToken token,
+    RunStats? stats = null) : IDisposable
 {
     private OffscreenContext? context;
 
@@ -35,6 +36,7 @@ internal sealed class SceneBuilder(SokobanGame game, SceneSettings settings, Tex
         if (context == null)
         {
             context = new OffscreenContext();
+            if (stats != null) stats.Device = context.Device;
             output.WriteLine(context.Device);
         }
         return context.Device;
@@ -48,6 +50,7 @@ internal sealed class SceneBuilder(SokobanGame game, SceneSettings settings, Tex
         var solution = SokobanSolver.Solve(game, settings.MaxExpanded, settings.Mode, token);
         if (!solution.Solved) throw new ArgumentException($"A solution is required for rendering ({solution.Status}).");
         var replay = Replay.FromPushes(game, solution.Moves);
+        if (stats != null) stats.SolveMs = timer.Elapsed.TotalMilliseconds;
         if (settings.MaxNodes < replay.Positions.Count)
             throw new ArgumentException($"The solution needs {replay.Positions.Count} nodes. Increase the graph limit.");
         output.WriteLine($"Solved in {timer.Elapsed.TotalSeconds:F2}s ({solution.Status}, {replay.Pushes} pushes, {replay.Walks} walks).");
@@ -59,7 +62,13 @@ internal sealed class SceneBuilder(SokobanGame game, SceneSettings settings, Tex
         token.ThrowIfCancellationRequested();
         if (!rebake && File.Exists(file))
         {
+            long start = Stopwatch.GetTimestamp();
             var cached = SceneCache.Load(file, game);
+            if (stats != null)
+            {
+                stats.Cached = true;
+                stats.LoadMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            }
             validate?.Invoke(cached.Replay);
             output.WriteLine($"Loaded scene {file}");
             return cached;
@@ -69,10 +78,16 @@ internal sealed class SceneBuilder(SokobanGame game, SceneSettings settings, Tex
         validate?.Invoke(replay);
         var timer = Stopwatch.StartNew();
         var graph = settings.BuildGraph(game, replay, token);
+        if (stats != null) stats.GraphMs = timer.Elapsed.TotalMilliseconds;
         output.WriteLine($"Built {graph.Nodes.Count} nodes, {graph.Edges.Count} directed edges in {timer.Elapsed.TotalSeconds:F2}s.");
-        timer.Restart();
         UseGpu();
-        var scene = ForceLayout.Bake(graph, settings.Seed, settings.Iterations, token);
+        timer.Restart();
+        var scene = ForceLayout.Bake(graph, settings.Seed, settings.Iterations, token, stats?.Graphics);
+        if (stats != null)
+        {
+            stats.Iterations = settings.Iterations;
+            stats.LayoutMs = timer.Elapsed.TotalMilliseconds;
+        }
         if (settings.EdgeLength != 1)
             for (int i = 0; i < scene.Points.Length; i++) scene.Points[i].Xyz *= settings.EdgeLength;
         SceneCache.Save(file, scene, replay);

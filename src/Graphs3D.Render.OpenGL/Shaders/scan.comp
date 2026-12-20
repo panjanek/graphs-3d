@@ -1,0 +1,33 @@
+#version 450 core
+layout(local_size_x=256) in;
+layout(std430,binding=0) buffer Counts { uvec4 data[]; };
+layout(std430,binding=1) buffer Totals { uint sums[]; };
+uniform int phase;
+shared uint prefix[256];
+
+void main() {
+    uint i=gl_GlobalInvocationID.x, lane=gl_LocalInvocationID.x;
+    if (phase==2) {
+        data[i+256]+=uvec4(sums[gl_WorkGroupID.x]);
+        return;
+    }
+    uint j=i*4;
+    uvec4 v;
+    if (phase==0) v=data[i];
+    else v=uvec4(sums[j],sums[j+1],sums[j+2],sums[j+3]);
+    v.y+=v.x; v.z+=v.y; v.w+=v.z;
+    prefix[lane]=v.w;
+    for (uint stepSize=1;stepSize<256;stepSize*=2) {
+        barrier();
+        uint extra=lane>=stepSize ? prefix[lane-stepSize] : 0;
+        barrier();
+        prefix[lane]+=extra;
+    }
+    v+=uvec4(prefix[lane]-v.w);
+    if (phase==0) {
+        data[i]=v;
+        if (lane==255) sums[gl_WorkGroupID.x]=v.w;
+    } else {
+        sums[j]=v.x; sums[j+1]=v.y; sums[j+2]=v.z; sums[j+3]=v.w;
+    }
+}

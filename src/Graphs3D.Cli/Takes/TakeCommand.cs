@@ -12,9 +12,11 @@ internal static class TakeCommand
         g3d strip take.json --out strip.png [--count N] [--columns N] [--width W] [--ss 1|2]
                   [--from FIRST --to END] [--cache DIR]
         g3d take take.json --out DIR [--profile preview|720p|final|4k] [--width W] [--ss 1|2]
-                 [--frame N | --from FIRST --to END --step N] [--resume] [--cache DIR]
+                 [--frame N | --from FIRST --to END --step N] [--resume] [--cache DIR] [--writers 1..8]
 
         Indices start at zero. END is exclusive. Preview defaults to 960x540, final to 1920x1080.
+        For bake, strip and take add --stats FILE.json to record CPU and GPU timings.
+        For strip and take use --cull auto|on|off to select GPU visibility filtering.
         """;
 
     public static int Run(string[] args, TextWriter output, CancellationToken token)
@@ -34,8 +36,10 @@ internal static class TakeCommand
         string cache = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file))!, ".g3d");
         string profile = "preview";
         int? from = null, to = null, frame = null, step = null, width = null, samples = null;
-        int? count = null, columns = null;
+        int? count = null, columns = null, writers = null;
         bool resume = false, rebake = false;
+        RunStats? stats = null;
+        Culling culling = Culling.Auto;
         var seen = new HashSet<string>();
         for (int i = check ? 3 : 2; i < args.Length; i++)
         {
@@ -53,9 +57,12 @@ internal static class TakeCommand
             switch (key)
             {
                 case "--cache": cache = Path.GetFullPath(Value()); break;
+                case "--stats": stats = new RunStats(Value()); break;
+                case "--cull" when take || strip: culling = RunStats.ParseCull(Value()); break;
                 case "--rebake" when args[0] == "bake": rebake = true; break;
                 case "--out" when take || strip: directory = Path.GetFullPath(Value()); break;
                 case "--count" when strip: count = Integer(2, 100); break;
+                case "--writers" when take: writers = Integer(1, 8); break;
                 case "--columns" when strip: columns = Integer(1, 100); break;
                 case "--resume" when take: resume = true; break;
                 case "--profile" when take: profile = Value(); break;
@@ -95,7 +102,7 @@ internal static class TakeCommand
             throw new ArgumentException("Use a multiple of 16 for --width and at most 64 megapixels after supersampling.");
         output.WriteLine($"{recipe.Camera.Type}, {recipe.Count} frames at {recipe.Fps} fps.");
 
-        using var builder = new SceneBuilder(recipe.Game, recipe.Scene, output, token);
+        using var builder = new SceneBuilder(recipe.Game, recipe.Scene, output, token, stats);
         if (check)
         {
             recipe.Camera.ValidateAnchors(builder.Solve());
@@ -106,10 +113,15 @@ internal static class TakeCommand
         string sceneFile = Path.Combine(cache, recipe.Scene.Key(recipe.Game) + ".scene");
         var (scene, replay) = builder.LoadOrBake(sceneFile, rebake, recipe.Camera.ValidateAnchors);
         var (plan, hash) = TakePlan.LoadOrBake(recipe, scene, replay, sceneFile, rebake, output, token);
-        if (!take && !strip) return 0;
+        if (!take && !strip)
+        {
+            stats?.Save(scene, output);
+            return 0;
+        }
 
         string device = builder.UseGpu();
-        using var renderer = new StillRenderer(scene, recipe.Style, plan.Births, recipe.Growth?.FadeSeconds ?? 0);
+        using var renderer = new StillRenderer(scene, recipe.Style, plan.Births, recipe.Growth?.FadeSeconds ?? 0,
+            stats?.Graphics, culling);
         (StillOptions Options, IBoardOverlay? Board) Frame(int index)
         {
             var sample = plan.Frames[index];
@@ -120,7 +132,7 @@ internal static class TakeCommand
                 FollowDistance: recipe.Camera.Type == "orbit" ? null : (sample.View.Eye - sample.View.Target).Length,
                 Push: motion.Push, ShowRoute: recipe.Route != "hidden", View: sample.View,
                 EdgeFraction: motion.EdgeFraction, ShowMarker: recipe.Motion != null && visible,
-                Trail: recipe.Route == "trail", Time: (float)sample.Time);
+                Trail: recipe.Route == "trail", Time: (float)sample.Time, Index: index);
             var board = recipe.Board is { } b
                 ? new SokobanBoard(recipe.Game, replay, motion, b.Corner, b.Width, b.Margin) : null;
             return (options, board);
@@ -134,26 +146,42 @@ internal static class TakeCommand
                     return renderer.Draw(options, board);
                 }, token);
             output.WriteLine($"Saved {tiles} samples to {directory}");
+            stats?.Save(scene, output);
             return 0;
         }
         var manifest = new RenderManifest(1, hash, typeof(StillRenderer).Module.ModuleVersionId.ToString(),
-            device, profile, w, h, ss, recipe.Fps, recipe.Count);
+            device, profile, w, h, ss, recipe.Fps, recipe.Count, culling.ToString());
         using var sequence = new FrameSequence(directory!, manifest, resume);
         var timer = Stopwatch.StartNew();
         int rendered = 0, skipped = 0;
-        for (int i = start; i < end; i += step ?? 1)
+        // Keep the default pool within 128 MiB at high output resolutions.
+        int slots = writers ?? Math.Clamp(128 * 1024 * 1024 / (w * h * 4), 1, Math.Min(3, Environment.ProcessorCount));
+        slots = Math.Min(slots, 1 + (end - start - 1) / (step ?? 1));
+        using (var queue = new PngQueue(sequence, w, h, slots))
         {
-            token.ThrowIfCancellationRequested();
-            bool written = sequence.Write(i, stream =>
+            for (int i = start; i < end; i += step ?? 1)
             {
-                var (options, board) = Frame(i);
-                renderer.WritePng(stream, options, board);
-            });
-            if (written) rendered++;
-            else skipped++;
-            if ((rendered + skipped) % 30 == 0) output.WriteLine($"Frame {i} of {recipe.Count - 1}, {timer.Elapsed.TotalSeconds:F1}s.");
+                token.ThrowIfCancellationRequested();
+                bool written = queue.Write(i, bitmap =>
+                {
+                    var (options, board) = Frame(i);
+                    renderer.Draw(options, board, bitmap);
+                    return stats?.Graphics.Frames[^1];
+                });
+                if (written) rendered++;
+                else skipped++;
+                if ((rendered + skipped) % 30 == 0) output.WriteLine($"Frame {i} of {recipe.Count - 1}, {timer.Elapsed.TotalSeconds:F1}s.");
+            }
+        }
+        timer.Stop();
+        if (stats != null)
+        {
+            stats.SequenceMs = timer.Elapsed.TotalMilliseconds;
+            stats.Writers = slots;
+            stats.Skipped = skipped;
         }
         output.WriteLine($"Rendered {rendered}, skipped {skipped} verified frames in {timer.Elapsed.TotalSeconds:F2}s. {directory}");
+        stats?.Save(scene, output);
         return 0;
     }
 }
