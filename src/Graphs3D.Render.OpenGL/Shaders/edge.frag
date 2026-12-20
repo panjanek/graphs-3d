@@ -2,6 +2,7 @@
 #include view.glsl
 flat in vec2 a, b;
 flat in int kind;
+flat in float linkAlpha;
 in float rank;
 out vec4 color;
 void main() {
@@ -27,6 +28,6 @@ void main() {
         float opacity=(closeView!=0 ? .33*exp(-1.12*crowding) : mix(0.74,0.27,density)*exp(-1.85*crowding))*fog;
         if (kind==-1) opacity*=1.32;
         if (flatStyle!=0) opacity*=kind==-2 ? 1.65 : 1.25;
-        color=vec4(ink,cover*opacity*(kind==-2 ? deadEdgeOpacity : edgeOpacity));
+        color=vec4(ink,cover*opacity*(kind==-2 ? deadEdgeOpacity : edgeOpacity)*linkAlpha);
     }
 }

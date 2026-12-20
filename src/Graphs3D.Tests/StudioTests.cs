@@ -166,6 +166,21 @@ public class StudioTests
             Assert.That(change.Key(r.Game), Is.Not.EqualTo(key));
     }
 
+    [Test]
+    public void BranchSamplingReusesLayoutAndChangesOnlyTheTake()
+    {
+        var original = Load();
+        var branch = Load(Shot.Replace("\"nodeFraction\"", "\"sampling\":\"branches\",\"crossLinkOpacity\":0.2,\"nodeFraction\""));
+        Assert.That(original.Style.PreserveBranches, Is.False);
+        Assert.That(branch.Style.PreserveBranches, Is.True);
+        Assert.That(branch.Style.CrossLinkOpacity, Is.EqualTo(.2f));
+        Assert.That(branch.Scene.Key(branch.Game), Is.EqualTo(original.Scene.Key(original.Game)));
+        Assert.That(branch.Digest, Is.Not.EqualTo(original.Digest));
+    }
+
+    [TestCase("\"nodeFraction\":0.4", "\"sampling\":\"unknown\"")]
+    [TestCase("\"nodeFraction\":0.4", "\"crossLinkOpacity\":0.5")]
+    [TestCase("\"nodeFraction\":0.4", "\"sampling\":\"branches\",\"crossLinkOpacity\":1.1")]
     [TestCase("\"radius\":2", "\"radius\":-1")]
     [TestCase("\"routeSpacing\":0.8", "\"routeSpacing\":6")]
     [TestCase("\"soft\"", "\"exact\"")]

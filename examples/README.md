@@ -11,7 +11,7 @@ Two more shots use the same Classic 1 scene. The [growth shot](classic1-growth.t
 
 The [Classic 2a flyby](classic2a-1m.take.json) uses [one million positions](classic2a-1m.scene.json) and a fixed sample of side links. See [large graphs and GPU profiling](PERFORMANCE.md) for measurements and comparison commands.
 
-See [filming the winning path](SHOTS.md) for six more recipes, three saturated palettes, soft tracking, branch growth, translucent meshes and a survey of narrow passages in two level packs.
+See [filming the winning path](SHOTS.md) for seven more recipes, three saturated palettes, soft tracking, branch growth, translucent meshes and a survey of narrow passages in two level packs.
 
 ```powershell
 dotnet publish src/Graphs3D.Cli -c Release -o artifacts/g3d
@@ -113,7 +113,10 @@ Use `reveal.type: "along-route"` with replay motion to reveal the route just ahe
 
 Choose `look.palette` of `harbor` (default), `aurora`, `signal`, `voltage` or `laser`. The last three default to `shading: "flat"` and `glow: 0.08`. The others use `lit` and 1. Optional `look.colors` accepts `#RRGGBB` overrides for `background`, `haze`, `reachable`, `dead`, `unknown`, `completed` and `ahead`. Adjust `edgeOpacity` and `glow` from 0 to 3 or `nodeScale` from 0.25 to 2. Use `deadEdgeOpacity` to override the multiplier on links touching a loss. `nodeOpacity` and `deadOpacity` scale ordinary and losing node alpha independently (0–1, default 1). Set `look.route` to `trail` (completed and remaining pushes in separate colors), `full` (all in the completed color) or `hidden`.
 
-For dense views, `look.nodeFraction` and `look.linkFraction` independently sample background nodes and links from 0 to 1 (default 1). The renderer keeps the route, its immediate neighbors and every link touching the solution, even at zero. Links require both endpoints. All nodes and springs remain in the layout. The sample stays fixed across frames and takes using the same settings.
+For dense views, use `look.nodeFraction` and `look.linkFraction` from 0 to 1 (default 1). Both modes keep the route, its immediate neighbors and every link touching the solution, even at zero. Links require both endpoints. The sample stays fixed across frames. Switching modes leaves the layout, camera and replay intact.
+
+- `look.sampling: "independent"` (default) selects nodes and links independently by ID. At low fractions many positions may appear as isolated dots.
+- `look.sampling: "branches"` spends the same node budget on [connected branches](SHOTS.md#sampling-connected-branches). It preserves the parent links back to the route. Only extra links between retained nodes are sampled by `linkFraction`. Optional `crossLinkOpacity` (0–1, default 1) multiplies the opacity of these extra links. Set either to zero for the simplest view.
 
 The board defaults to `off`. A `replay` board accepts any of the four corners, `widthFraction` of frame width and `marginFraction` of frame height. Height is capped at 32% of the image.
 

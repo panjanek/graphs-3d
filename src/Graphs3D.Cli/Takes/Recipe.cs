@@ -135,7 +135,10 @@ internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, in
     private static GraphStyle ReadStyle(JsonElement look)
     {
         Fields(look, "look", "palette", "route", "colors", "edgeOpacity", "nodeScale", "glow", "linkFraction",
-            "shading", "nodeOpacity", "deadOpacity", "deadEdgeOpacity", "nodeFraction");
+            "shading", "nodeOpacity", "deadOpacity", "deadEdgeOpacity", "nodeFraction", "sampling", "crossLinkOpacity");
+        bool branches = Choice(look, "sampling", "independent", "branches") == "branches";
+        if (!branches && look.TryGetProperty("crossLinkOpacity", out _))
+            throw new InvalidDataException("crossLinkOpacity requires branch sampling.");
         var style = Choice(look, "palette", "harbor", "aurora", "signal", "voltage", "laser") switch
         {
             "signal" => GraphStyle.Signal,
@@ -174,6 +177,8 @@ internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, in
             DeadOpacity = (float)Get(look, "deadOpacity", 0, 1, 1),
             NodeFraction = (float)Get(look, "nodeFraction", 0, 1, 1),
             LinkFraction = (float)Get(look, "linkFraction", 0, 1, 1),
+            PreserveBranches = branches,
+            CrossLinkOpacity = (float)Get(look, "crossLinkOpacity", 0, 1, 1),
             Glow = (float)Get(look, "glow", 0, 3, style.Glow),
             NodeScale = (float)Get(look, "nodeScale", .25, 2, 1)
         };

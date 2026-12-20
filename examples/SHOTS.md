@@ -1,6 +1,6 @@
 # Filming the winning path
 
-Start with [Boxoban 634](boxoban634-follow.take.json) for the clearest decisions or [Classic 1 growth](classic1-sprout.take.json) for an overview using only bundled data. All six takes use 60 fps. Frame ranges below have exclusive ends. The take recipes contain the whole replay where one is used, so you can render a different interval without changing the speed.
+Start with [Boxoban 634](boxoban634-follow.take.json) for the clearest decisions or [Classic 1 growth](classic1-sprout.take.json) for an overview using only bundled data. All takes below use 60 fps. Frame ranges have exclusive ends. The take recipes contain the whole replay where one is used, so you can render a different interval without changing the speed.
 
 | Shot | Scene positions | Suggested frames | What to look for |
 |---|---:|---|---|
@@ -10,8 +10,9 @@ Start with [Boxoban 634](boxoban634-follow.take.json) for the clearest decisions
 | [Collection Level 1](sokoban1-corridor.take.json) | 6,047 | 3600–4800 | The dense opening gives way to a narrow finish. Watch frames 4086–4380 |
 | [Classic 1 filtered follow](classic1-filtered.take.json) | 98,917 | 720–1620 | Follow a bright route through a translucent cloud. 44,879 nodes uploaded |
 | [Classic 2a sweep](classic2a-sweep.take.json) | 998,794 | 0–720 | Fly past the large clusters. 310,581 nodes and 203,129 links uploaded |
+| [Classic 2a branches](classic2a-branches.take.json) | 998,794 | 0–720 | Dive between connected branches. 19,342 nodes and 28,506 links uploaded |
 
-Run from the repository root after [publishing the CLI](README.md). The three recipes named `classic*` use embedded maps. The other recipes need the corresponding text file below.
+Run from the repository root after [publishing the CLI](README.md). Recipes named `classic*` use embedded maps. The other recipes need the corresponding text file below.
 
 ```powershell
 $g3d = ".\artifacts\g3d\g3d.exe"
@@ -32,7 +33,31 @@ Set `look.route` to `full` for one unbroken bright path. To compare the three pa
 
 Signal is a good starting point. Voltage separates the solution from the losses by brightness as well as hue. All three group unknown and solvable side positions together. For a diagnostic view, override `look.colors.unknown` with a separate color. Unknown means some successor was omitted and the available graph gives no proof either way.
 
-For a large flyby, start at `nodeOpacity: 0.12`, `deadOpacity: 0.59`, `edgeOpacity: 0.43` and `deadEdgeOpacity: 0.75`. Context uses alpha blending in stable draw order, so overlapping translucent nodes approximate depth. The path has its own depth pass. Sampling removes some links and can isolate context nodes. Increase `nodeFraction` before `linkFraction` when you need more connected branches.
+For a large flyby, start at `nodeOpacity: 0.12`, `deadOpacity: 0.59`, `edgeOpacity: 0.43` and `deadEdgeOpacity: 0.75`. Context uses alpha blending in stable draw order, so overlapping translucent nodes approximate depth. The path has its own depth pass.
+
+## Sampling connected branches
+
+The [branches take](classic2a-branches.take.json) reuses the [sweep](classic2a-sweep.take.json) layout. Try frame 30 for a wide view and 290 for a close pass. Its `look` uses `"sampling": "branches"`, `"nodeFraction": 0.018` and `"crossLinkOpacity": 0.24`.
+
+The sampler reconstructs a parent for each side position from the first link that discovered it. Each solution position gets as many optional nodes as independent sampling would have selected among its descendants. It fills that quota depth first, finishing a branch before starting a sibling. The final branch at a given position can be partial. Increasing the fraction retains the previous nodes. Discovery order favors earlier moves, so use the full graph to study move frequencies.
+
+The winning path, all links touching it and the sampled parent chains survive even at `linkFraction: 0`. Use `linkFraction` to thin extra links or `crossLinkOpacity` to fade them without thinning. The latter multiplies the applicable edge opacity. The sample is computed once before GPU upload and preserves the original node positions and reveal times. A camera can still crop a branch, and growth may hide links temporarily.
+
+For matched comparisons, use the same take and cache for both renders. Omit `crossLinkOpacity` in both and change just `sampling`. Here are counts measured with `--stats` and all links between surviving nodes. Both pairs use the same 998,794-position graph.
+
+| Take | Fraction | Sampling | Uploaded nodes | Uploaded links | Isolated | Disconnected from route |
+|---|---:|---|---:|---:|---:|---:|
+| Branches | 0.018 | independent | 19,342 | 3,023 | 16,613 | 17,799 |
+| Branches | 0.018 | branches | 19,342 | 28,506 | 0 | 0 |
+| Sweep | 0.31 | independent | 310,581 | 203,129 | 134,868 | 160,579 |
+| Sweep | 0.31 | branches | 310,581 | 576,661 | 0 | 0 |
+
+Retaining connected structures can substantially increase link count and drawing cost. Lower the node fraction first for more space between clusters.
+
+```powershell
+& $g3d take examples/classic2a-branches.take.json --profile 720p --out runs/branches-take --stats runs/branches-take.json
+ffmpeg -framerate 60 -i runs/branches-take/frame-%06d.png -frames:v 720 -vf scale=out_color_matrix=bt709 -c:v libx264 -crf 14 -pix_fmt yuv420p -colorspace bt709 -color_trc bt709 -color_primaries bt709 -movflags +faststart runs/branches.mp4
+```
 
 ## Shaping the graph
 
@@ -101,6 +126,5 @@ The solver found minimum-push routes for all 1,000 Boxoban puzzles in this pack.
 
 ## Next experiments
 
-1. **Keep whole branches.** Select branches by their attachment to the route and reserve a quota per stretch. Preserve their parent chains and fade cross-links separately. This should improve continuity during a flyby with a sparse sample.
-2. **Highlight alternatives.** Compute reverse distances to solved positions. Find at most two other segments that diverge and rejoin well apart, verify their moves and show them with a secondary stroke. Label minimum routes only when the search proves optimality.
-3. **Simulate live expansion.** Queue new positions around upcoming pushes, seed each near its parent and relax just the new region while damping old positions. Record discovery events and checkpoint the simulation for deterministic seeks. Keep the current fixed graph for cuts that need identical framing.
+1. **Highlight alternatives.** Compute reverse distances to solved positions. Find at most two other segments that diverge and rejoin well apart, verify their moves and show them with a secondary stroke. Label minimum routes only when the search proves optimality.
+2. **Simulate live expansion.** Queue new positions around upcoming pushes, seed each near its parent and relax just the new region while damping old positions. Record discovery events and checkpoint the simulation for deterministic seeks. Keep the current fixed graph for cuts that need identical framing.

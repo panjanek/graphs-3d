@@ -23,6 +23,7 @@ public class GpuScaleTests
             CheckRouteSpacing();
             CompareCulling();
             CompareCulling(GraphStyle.Signal with { NodeOpacity = .25f, DeadOpacity = .7f });
+            CheckCrossLinkFade();
             CompareDenseFallback();
         }
         finally { GLFWProvider.CheckForMainThread = check; }
@@ -127,6 +128,35 @@ public class GpuScaleTests
             Assert.That(frame.Links, Is.LessThan(10));
             if (time == 1 && route) Assert.That(frame.Links, Is.EqualTo(2));
         }
+    }
+
+    private static void CheckCrossLinkFade()
+    {
+        // A visible horizontal cross-link spans the 16-bit index boundary.
+        // Other links are offscreen so the culler uses its compact index list.
+        const int n = 65537;
+        var points = Enumerable.Repeat(new Vector4(-120, 0, 0, 0), n).ToArray();
+        points[0] = new(0, -1.5f, 0, 1);
+        points[1] = new(-1, 0, 0, -2);
+        points[^1] = new(1, 0, 0, -2);
+        var links = Enumerable.Range(1, n - 1).Select(i => new Link(i - 1, i)).ToArray();
+        links[^1] = new(0, n - 1);
+        var scene = new Scene(points, [.. links, new(1, n - 1)], [0]);
+        var options = new StillOptions(640, 360, 2, FollowDistance: 5, ShowMarker: false,
+            View: new FrameView(new(0, 0, 5), Vector3.Zero, 0, 45));
+        byte[] Draw(float opacity, Culling mode)
+        {
+            var style = GraphStyle.Signal with
+                { PreserveBranches = true, CrossLinkOpacity = opacity, DeadEdgeOpacity = 3 };
+            using var renderer = new StillRenderer(scene, style, culling: mode);
+            return renderer.Draw(options).Bytes;
+        }
+        var hidden = Draw(0, Culling.Off);
+        var faded = Draw(.3f, Culling.Off);
+        var full = Draw(1, Culling.Off);
+        Assert.That(faded.AsSpan().SequenceEqual(Draw(.3f, Culling.On)), Is.True);
+        int red = 4 * ((options.Height / 2) * options.Width + options.Width / 2);
+        Assert.That(faded[red], Is.GreaterThan(hidden[red]).And.LessThan(full[red]));
     }
 
     private static void CompareDenseFallback()

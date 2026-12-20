@@ -12,6 +12,34 @@ public sealed class RenderStats
     public int RouteNodes { get; internal set; }
     public int UploadedLinks { get; internal set; }
     public int UploadedNodes { get; internal set; }
+    public string? Sampling { get; internal set; }
+    public double SamplingMs { get; internal set; }
+    public int IsolatedNodes { get; private set; }
+    public int DisconnectedNodes { get; private set; }
+
+    // Measure the sampled undirected graph once, before any camera/reveal
+    // culling. Negative entries store component sizes at their roots.
+    internal void MeasureConnectivity(Scene scene)
+    {
+        var sets = new int[scene.Points.Length];
+        Array.Fill(sets, -1);
+        int Root(int i)
+        {
+            while (sets[i] >= 0) i = sets[i];
+            return i;
+        }
+        foreach (var (a, b) in scene.Links)
+        {
+            int x = Root(a), y = Root(b);
+            if (x == y) continue;
+            if (sets[x] > sets[y]) (x, y) = (y, x);
+            sets[x] += sets[y];
+            sets[y] = x;
+        }
+        IsolatedNodes = sets.Count(size => size == -1);
+        DisconnectedNodes = sets.Length + scene.Route.Select(Root).Distinct().Sum(i => sets[i]);
+    }
+
     public int Width { get; internal set; }
     public int Height { get; internal set; }
     public int SamplesPerAxis { get; internal set; }

@@ -3,10 +3,16 @@
 #include instances.glsl
 flat out vec2 a, b;
 flat out int kind;
+flat out float linkAlpha;
 out float rank;
 uniform int highlight;
+uniform float crossLinkOpacity;
 void main() {
     ivec2 pair = highlight==1 ? ivec2(route[gl_InstanceID], route[gl_InstanceID+1]) : linkAt(instanceId(true));
+    // Undirected context links use descending endpoint order to flag a cross-link.
+    bool extra=highlight==0 && crossLinkOpacity<1.0 && pair.x>pair.y;
+    linkAlpha=extra ? crossLinkOpacity : 1.0;
+    if (extra) pair=pair.yx;
     float first=growth(pair.x), second=growth(pair.y);
     if (min(first,second)<=0.001) { gl_Position=vec4(0,0,2,1); return; }
     vec4 from = points[pair.x], to = points[pair.y];

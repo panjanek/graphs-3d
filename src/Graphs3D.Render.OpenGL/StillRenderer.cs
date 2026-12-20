@@ -37,7 +37,16 @@ public sealed class StillRenderer : IDisposable
     {
         this.stats = stats;
         this.style = style ?? GraphStyle.Harbor;
-        (scene, birthTimes) = scene.SampleLinks(this.style.LinkFraction).SampleNodes(this.style.NodeFraction, birthTimes);
+        long start = Stopwatch.GetTimestamp();
+        (scene, birthTimes) = this.style.PreserveBranches
+            ? scene.SampleBranches(this.style, birthTimes)
+            : scene.SampleLinks(this.style.LinkFraction).SampleNodes(this.style.NodeFraction, birthTimes);
+        if (stats != null)
+        {
+            stats.SamplingMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            stats.Sampling = this.style.PreserveBranches ? "branches" : "independent";
+            stats.MeasureConnectivity(scene);
+        }
         this.scene = scene;
         this.fadeSeconds = fadeSeconds;
         this.culling = culling;

@@ -6,7 +6,7 @@ namespace Graphs3D.Render.OpenGL;
 public readonly record struct Link(int A, int B);
 
 /// <summary>Render data only. XYZ is world space. W encodes a route index plus one, or a nonpositive category.</summary>
-public sealed record Scene(Vector4[] Points, Link[] Links, int[] Route)
+public sealed partial record Scene(Vector4[] Points, Link[] Links, int[] Route)
 {
     public Vector3 Center
     {
@@ -32,38 +32,60 @@ public sealed record Scene(Vector4[] Points, Link[] Links, int[] Route)
     // Both endpoints of each link are stored in ID order, but links are
     // emitted in expansion order. A retained losing leaf may have a lower
     // ID than its surviving parent after other losing states are clipped.
+    private IEnumerable<(int Parent, int Child)> DiscoverBranches()
+    {
+        var seen = new bool[Points.Length];
+        foreach (int i in Route) seen[i] = true;
+        foreach (var (a, b) in Links)
+        {
+            if (seen[a] == seen[b]) continue;
+            var (parent, child) = seen[a] ? (a, b) : (b, a);
+            seen[child] = true;
+            yield return (parent, child);
+        }
+        if (seen.Contains(false)) throw new InvalidDataException("Expected a route-first scene in discovery order.");
+    }
+
     public (int[] Origin, int[] Layer) RouteBranches()
     {
         var origin = new int[Points.Length];
         var layer = new int[Points.Length];
-        Array.Fill(origin, -1);
         for (int i = 0; i < Route.Length; i++) origin[Route[i]] = i;
-        foreach (var link in Links)
+        foreach (var (a, b) in DiscoverBranches())
         {
-            var (a, b) = link;
-            if (origin[a] < 0) (a, b) = (b, a);
-            if (origin[b] >= 0 || origin[a] < 0) continue;
             origin[b] = origin[a];
             layer[b] = layer[a] + 1;
         }
-        if (origin.Contains(-1)) throw new InvalidDataException("Expected a route-first scene in discovery order.");
         return (origin, layer);
     }
 
-    // Select ordinary context by stable scene ID. The route and all immediate
-    // alternatives survive, including the red moves next to the path.
-    internal (Scene Scene, float[]? Births) SampleNodes(float fraction, float[]? births)
+    // Both sampling modes protect all neighbors, including incoming links
+    // from positions originally discovered several pushes off the route.
+    private int[] ProtectRoute()
     {
-        if (fraction == 1) return (this, births);
         var map = new int[Points.Length];
         Array.Fill(map, -1);
         foreach (int i in Route) map[i] = 0;
         foreach (var (a, b) in Links)
             if (Points[a].W > 0 || Points[b].W > 0) map[a] = map[b] = 0;
-        int n = 0;
+        return map;
+    }
+
+    internal (Scene Scene, float[]? Births) SampleNodes(float fraction, float[]? births)
+    {
+        if (fraction == 1) return (this, births);
+        var map = ProtectRoute();
         uint threshold = (uint)(fraction * 4294967296d);
         for (int i = 0; i < map.Length; i++)
-            if (map[i] >= 0 || (uint)i * 0x9E3779B9u < threshold) map[i] = n++;
+            if (NodeHash(i) < threshold) map[i] = 0;
+        return Compact(map, births, Links);
+    }
+
+    private (Scene Scene, float[]? Births) Compact(int[] map, float[]? births, IEnumerable<Link> selected)
+    {
+        int n = 0;
+        for (int i = 0; i < map.Length; i++)
+            if (map[i] >= 0) map[i] = n++;
         var points = new Vector4[n];
         float[]? remaining = births == null ? null : new float[n];
         for (int i = 0; i < map.Length; i++)
@@ -72,9 +94,18 @@ public sealed record Scene(Vector4[] Points, Link[] Links, int[] Route)
             points[map[i]] = Points[i];
             if (remaining != null) remaining[map[i]] = births![i];
         }
-        var links = Links.Where(l => map[l.A] >= 0 && map[l.B] >= 0)
+        var links = selected.Where(l => map[l.A] >= 0 && map[l.B] >= 0)
             .Select(l => new Link(map[l.A], map[l.B])).ToArray();
         return (new Scene(points, links, Route.Select(i => map[i]).ToArray()), remaining);
+    }
+
+    private static uint NodeHash(int id) => (uint)id * 0x9E3779B9u;
+
+    private static uint LinkHash(int a, int b)
+    {
+        uint x = NodeHash(a) ^ (uint)b * 0x85EBCA6Bu;
+        x = (x ^ (x >> 16)) * 0x7FEB352Du;
+        return x ^ (x >> 15);
     }
 
     // Sample once per take, before upload. Preserve all moves incident to the
@@ -86,9 +117,7 @@ public sealed record Scene(Vector4[] Points, Link[] Links, int[] Route)
         bool Keep(Link link)
         {
             if (Points[link.A].W > 0 || Points[link.B].W > 0) return true;
-            uint x = (uint)link.A * 0x9E3779B9u ^ (uint)link.B * 0x85EBCA6Bu;
-            x = (x ^ (x >> 16)) * 0x7FEB352Du;
-            return (x ^ (x >> 15)) < threshold;
+            return LinkHash(link.A, link.B) < threshold;
         }
         return this with { Links = Links.Where(Keep).ToArray() };
     }
