@@ -11,7 +11,7 @@ Two more shots use the same Classic 1 scene. The [growth shot](classic1-growth.t
 
 The [Classic 2a flyby](classic2a-1m.take.json) uses [one million positions](classic2a-1m.scene.json) and a fixed sample of side links. See [large graphs and GPU profiling](PERFORMANCE.md) for measurements and comparison commands.
 
-See [filming the winning path](SHOTS.md) for seven more recipes, three saturated palettes, soft tracking, branch growth, translucent meshes and a survey of narrow passages in two level packs.
+See [filming the winning path](SHOTS.md) for nine more recipes, three saturated palettes, soft tracking, branch growth, translucent meshes and a survey of narrow passages and alternative solutions.
 
 ```powershell
 dotnet publish src/Graphs3D.Cli -c Release -o artifacts/g3d
@@ -111,7 +111,9 @@ Set `t` in seconds to pin an arrival. The first and last times default to zero a
 
 Use `reveal.type: "along-route"` with replay motion to reveal the route just ahead of the marker. `leadPushes` defaults to 3. At zero each route point finishes fading in as its incoming push begins. Branch layers start `layerSeconds` apart (default 0.08). The initial state and its lead are already present at time zero. All these modes use a settled layout, so random access works at any frame.
 
-Choose `look.palette` of `harbor` (default), `aurora`, `signal`, `voltage` or `laser`. The last three default to `shading: "flat"` and `glow: 0.08`. The others use `lit` and 1. Optional `look.colors` accepts `#RRGGBB` overrides for `background`, `haze`, `reachable`, `dead`, `unknown`, `completed` and `ahead`. Adjust `edgeOpacity` and `glow` from 0 to 3 or `nodeScale` from 0.25 to 2. Use `deadEdgeOpacity` to override the multiplier on links touching a loss. `nodeOpacity` and `deadOpacity` scale ordinary and losing node alpha independently (0–1, default 1). Set `look.route` to `trail` (completed and remaining pushes in separate colors), `full` (all in the completed color) or `hidden`.
+Choose `look.palette` of `harbor` (default), `aurora`, `signal`, `voltage` or `laser`. The last three default to `shading: "flat"` and `glow: 0.08`. The others use `lit` and 1. Optional `look.colors` accepts `#RRGGBB` overrides for `background`, `haze`, `reachable`, `dead`, `unknown`, `completed`, `ahead`, `alternative` and `alternative2`. Adjust `edgeOpacity` and `glow` from 0 to 3 or `nodeScale` from 0.25 to 2. Use `deadEdgeOpacity` to override the multiplier on links touching a loss. `nodeOpacity` and `deadOpacity` scale ordinary and losing node alpha independently (0–1, default 1). Set `look.route` to `trail` (completed and remaining pushes in separate colors), `full` (all in the completed color) or `hidden`.
+
+Add `"alternatives": {"count": 2, "minSpan": 5}` inside `look` to [highlight verified winning branches](SHOTS.md#alternative-winning-paths) alongside a visible route. With this option, `recipe check` also builds the directed graph on the CPU and reports where the paths split and rejoin.
 
 For dense views, use `look.nodeFraction` and `look.linkFraction` from 0 to 1 (default 1). Both modes keep the route, its immediate neighbors and every link touching the solution, even at zero. Links require both endpoints. The sample stays fixed across frames. Switching modes leaves the layout, camera and replay intact.
 

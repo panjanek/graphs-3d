@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Graphs3D.Core;
 using Graphs3D.Core.Sokoban;
 using Graphs3D.Render.OpenGL;
 using OpenTK.Mathematics;
@@ -11,7 +12,8 @@ namespace Graphs3D.Cli.Takes;
 internal readonly record struct TakeFrame(double Time, FrameView View, ReplaySample Replay);
 
 /// <summary>Camera and replay samples at absolute frame indices, independent of resolution and selection.</summary>
-internal sealed record TakePlan(int Version, string Key, int Fps, TakeFrame[] Frames, float[]? Births)
+internal sealed record TakePlan(int Version, string Key, int Fps, TakeFrame[] Frames, float[]? Births,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AlternativePath[]? Alternatives = null)
 {
     private const int CurrentVersion = 3;
     private static readonly JsonSerializerOptions Json = new(Recipe.Json)
@@ -27,7 +29,7 @@ internal sealed record TakePlan(int Version, string Key, int Fps, TakeFrame[] Fr
     }
 
     public static (TakePlan Plan, string Fingerprint) LoadOrBake(Recipe recipe, Scene scene, Replay replay,
-        string sceneFile, bool rebake, TextWriter output, CancellationToken token)
+        string sceneFile, bool rebake, TextWriter output, CancellationToken token, GameGraph<Position, Push>? directed = null)
     {
         string input = $"{CurrentVersion}|{recipe.Digest}|{HashFile(sceneFile)}";
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(input)));
@@ -44,15 +46,24 @@ internal sealed record TakePlan(int Version, string Key, int Fps, TakeFrame[] Fr
                 using var stream = File.OpenRead(path);
                 var cached = JsonSerializer.Deserialize<TakePlan>(stream, Json);
                 if (cached?.Version == CurrentVersion && cached.Key == key && cached.Fps == recipe.Fps &&
-                    cached.Frames?.Length == recipe.Count)
+                    cached.Frames?.Length == recipe.Count && (recipe.Alternatives == null || cached.Alternatives != null))
                 {
                     output.WriteLine($"Loaded take {path}");
                     return (cached, hash);
                 }
             }
         }
+        // The layout cache stores only undirected springs. Reuse the directed
+        // graph of a fresh bake, or reconstruct it once for a new take.
+        if (recipe.NeedsDirectedGraph)
+        {
+            directed ??= recipe.Scene.BuildGraph(recipe.Game, replay, token);
+            if (directed.Nodes.Count != scene.Points.Length || !directed.Route.SequenceEqual(scene.Route))
+                throw new InvalidDataException("Cached scene no longer matches the game graph. Use --rebake.");
+        }
         var plan = new TakePlan(CurrentVersion, key, recipe.Fps, Build(recipe, scene, replay, token),
-            recipe.Growth?.Bake(recipe, scene, replay, token));
+            recipe.Growth?.Bake(recipe, scene, replay, token, directed),
+            recipe.Alternatives?.Find(recipe.Game, directed!, token));
         Export.WriteFile(directory, name, stream => JsonSerializer.Serialize(stream, plan, Json));
         string fingerprint = HashFile(path);
         Export.WriteFile(directory, Path.GetFileName(checksum), stream => stream.Write(Encoding.ASCII.GetBytes(fingerprint)));

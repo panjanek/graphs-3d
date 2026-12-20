@@ -25,8 +25,10 @@ internal sealed record CameraTrack(string Type, Curve Yaw, Curve Pitch, Curve Fo
 
 internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, int Count,
     Motion? Motion, CameraTrack Camera, BoardSettings? Board, string Route, string Digest,
-    Reveal? Growth, GraphStyle Style)
+    Reveal? Growth, GraphStyle Style, AlternativeSettings? Alternatives = null)
 {
+    public bool NeedsDirectedGraph => Alternatives != null || Growth?.BreadthFirst == true;
+
     internal static readonly JsonSerializerOptions Json = new()
     {
         AllowDuplicateProperties = false,
@@ -109,10 +111,16 @@ internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, in
 
         string route = motion == null ? "full" : "trail";
         var style = GraphStyle.Harbor;
+        AlternativeSettings? alternatives = null;
         if (take.TryGetProperty("look", out var look))
         {
             style = ReadStyle(look);
             route = Choice(look, "route", route, "hidden", "full", "trail");
+            if (look.TryGetProperty("alternatives", out var paths))
+            {
+                if (route == "hidden") throw new InvalidDataException("Alternatives require a visible route.");
+                alternatives = AlternativeSettings.Parse(paths);
+            }
         }
         if (route == "trail" && motion == null) throw new InvalidDataException("A trail requires replay motion.");
 
@@ -129,13 +137,14 @@ internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, in
             }
         }
         string digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(take.GetRawText() + "\n" + scene.GetRawText())));
-        return new(game, settings, fps, (int)Math.Round(frames), motion, camera, board, route, digest, growth, style);
+        return new(game, settings, fps, (int)Math.Round(frames), motion, camera, board, route, digest, growth, style, alternatives);
     }
 
     private static GraphStyle ReadStyle(JsonElement look)
     {
         Fields(look, "look", "palette", "route", "colors", "edgeOpacity", "nodeScale", "glow", "linkFraction",
-            "shading", "nodeOpacity", "deadOpacity", "deadEdgeOpacity", "nodeFraction", "sampling", "crossLinkOpacity");
+            "shading", "nodeOpacity", "deadOpacity", "deadEdgeOpacity", "nodeFraction", "sampling", "crossLinkOpacity",
+            "alternatives");
         bool branches = Choice(look, "sampling", "independent", "branches") == "branches";
         if (!branches && look.TryGetProperty("crossLinkOpacity", out _))
             throw new InvalidDataException("crossLinkOpacity requires branch sampling.");
@@ -149,7 +158,8 @@ internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, in
         };
         if (look.TryGetProperty("colors", out var colors))
         {
-            Fields(colors, "colors", "background", "haze", "reachable", "dead", "unknown", "completed", "ahead");
+            Fields(colors, "colors", "background", "haze", "reachable", "dead", "unknown", "completed", "ahead",
+                "alternative", "alternative2");
             Vector3 Color(string name, Vector3 fallback)
             {
                 if (!colors.TryGetProperty(name, out var value)) return fallback;
@@ -164,7 +174,9 @@ internal sealed record Recipe(SokobanGame Game, SceneSettings Scene, int Fps, in
                 Background = Color("background", style.Background), Haze = Color("haze", style.Haze),
                 Reachable = Color("reachable", style.Reachable), Dead = Color("dead", style.Dead),
                 Unknown = Color("unknown", style.Unknown), Completed = Color("completed", style.Completed),
-                Ahead = Color("ahead", style.Ahead)
+                Ahead = Color("ahead", style.Ahead),
+                Alternative = Color("alternative", style.Alternative),
+                Alternative2 = Color("alternative2", style.Alternative2)
             };
         }
         float edgeOpacity = (float)Get(look, "edgeOpacity", 0, 3, 1);

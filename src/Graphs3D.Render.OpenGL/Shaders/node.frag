@@ -28,11 +28,14 @@ void main() {
         float r=radius*focal/center.z;
         float halo=exp(-d/r)*(marker ? 1.12 : .74)*glowAmount;
         float ring=0;
-        if(marker || tag==1 || tag==pathLength) {
+        if(alternativeLength>0) {
+            if(tag==1 || tag==alternativeLength)
+                ring=1.0-smoothstep(1.0*scale(),2.0*scale(),abs(d-2.05*r));
+        } else if(marker || tag==1 || tag==pathLength) {
             float edge = tag==pathLength && !marker ? delta.x+delta.y-2.25*r : d-1.58*r;
             ring=1.0-smoothstep(0.9*scale(),1.85*scale(),abs(edge));
         }
-        if (tag==pathLength && !marker && flatStyle==0) ink=vec3(.25,1,.88);
+        if (alternativeLength==0 && tag==pathLength && !marker && flatStyle==0) ink=vec3(.25,1,.88);
         gl_FragDepth=gl_FragCoord.z;
         color=vec4(ink, max(ring,halo)*fade*haloOpacity);
         return;

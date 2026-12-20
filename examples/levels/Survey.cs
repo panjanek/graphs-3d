@@ -4,15 +4,17 @@ using Graphs3D.Core;
 using Graphs3D.Core.Sokoban;
 
 // CPU-only survey. Supply numeric headings as printed in the level pack.
-if (args.Length != 4 || !int.TryParse(args[1], out int first) || first < 0 ||
+bool alternatives = args.Length == 5 && args[4] == "--alternatives";
+if ((!alternatives && args.Length != 4) || !int.TryParse(args[1], out int first) || first < 0 ||
     !int.TryParse(args[2], out int last) || last < first ||
     !int.TryParse(args[3], out int budget) || budget <= 0)
 {
-    Console.Error.WriteLine("Usage: dotnet run --file examples/levels/Survey.cs -- PACK FIRST LAST MAX_EXPANDED");
+    Console.Error.WriteLine("Usage: dotnet run --file examples/levels/Survey.cs -- PACK FIRST LAST MAX_EXPANDED [--alternatives]");
     return 1;
 }
 
-Console.WriteLine("Puzzle,Status,Expanded,Pushes,Nodes,Red,Unknown,ForcedWithTrap,NarrowStart,NarrowLength");
+Console.WriteLine("Puzzle,Status,Expanded,Pushes,Nodes,Red,Unknown,ForcedWithTrap,NarrowStart,NarrowLength" +
+    (alternatives ? ",Split,Rejoin,Span,Split2,Rejoin2,Span2" : ""));
 for (long label = first; label <= last; label++)
 {
     var game = Levels.LoadPuzzle(args[0], (int)label);
@@ -20,7 +22,7 @@ for (long label = first; label <= last; label++)
     string prefix = $"{label},{result.Status},{result.Expanded}";
     if (!result.Solved)
     {
-        Console.WriteLine(prefix + ",,,,,,,");
+        Console.WriteLine(prefix + new string(',', alternatives ? 13 : 7));
         continue;
     }
 
@@ -51,6 +53,13 @@ for (long label = first; label <= last; label++)
 
     int losses = graph.Nodes.Count(n => n.Goal == Reachability.Unreachable);
     int unknown = graph.Nodes.Count(n => n.Goal == Reachability.Unknown);
-    Console.WriteLine($"{prefix},{replay.Pushes},{graph.Nodes.Count},{losses},{unknown},{forced},{start},{longest}");
+    string row = $"{prefix},{replay.Pushes},{graph.Nodes.Count},{losses},{unknown},{forced},{start},{longest}";
+    if (alternatives)
+    {
+        var paths = WinningPaths.Find(graph, count: 2, separation: Position.BoxDifference);
+        for (int i = 0; i < 2; i++)
+            row += i < paths.Length ? $",{paths[i].Split},{paths[i].Rejoin},{paths[i].Rejoin - paths[i].Split}" : ",,,";
+    }
+    Console.WriteLine(row);
 }
 return 0;

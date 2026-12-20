@@ -10,6 +10,7 @@ public sealed class RenderStats
     public int[] MaxBinOccupancy { get; internal set; } = [];
     public long DrawBufferBytes { get; internal set; }
     public int RouteNodes { get; internal set; }
+    public int[] AlternativeSegments { get; internal set; } = [];
     public int UploadedLinks { get; internal set; }
     public int UploadedNodes { get; internal set; }
     public string? Sampling { get; internal set; }

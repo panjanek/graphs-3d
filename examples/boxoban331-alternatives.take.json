@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "scene": {
+    "version": 1,
+    "game": {"type": "sokoban", "level": "levels/hard.txt", "puzzle": 331},
+    "graph": {"type": "solution-neighborhood", "maxNodes": 100000, "deadEnds": "terminal"},
+    "layout": {"type": "force", "seed": 11, "iterations": 400}
+  },
+  "duration": 12,
+  "fps": 60,
+  "motion": {"type": "replay", "start": 1, "end": 11.35, "walkWeight": 1, "pushWeight": 8},
+  "camera": {
+    "type": "rail",
+    "fovDeg": 43,
+    "keys": [
+      {"t": 0, "anchor": "graph.center", "offset": [-16,11,27], "lookOffset": [-4.3,2,1], "ease": "out"},
+      {"t": 3.1, "anchor": "solution[6]", "offset": [-4,3.8,9], "lookOffset": [1,-1.7,0]},
+      {"t": 5.3, "anchor": "solution[14]", "offset": [-4.5,8,11], "lookOffset": [1.5,2.1,-1.6]},
+      {"t": 6.75, "anchor": "solution[20]", "offset": [-2,7.5,11], "lookOffset": [1.4,0.9,-2]},
+      {"t": 8.35, "anchor": "solution[28]", "offset": [2,4.2,9], "lookOffset": [0.8,-1.65,0.3]},
+      {"t": 12, "anchor": "graph.center", "offset": [10,12,25], "lookOffset": [2,1.8,0], "ease": "in"}
+    ]
+  },
+  "look": {
+    "palette": "signal",
+    "route": "full",
+    "alternatives": {"count": 1, "minSpan": 5},
+    "nodeScale": 1.28,
+    "edgeOpacity": 1.22,
+    "deadEdgeOpacity": 0.82,
+    "nodeOpacity": 0.65,
+    "deadOpacity": 0.79,
+    "colors": {"alternative": "#FFBF00"}
+  },
+  "board": {"type": "replay", "corner": "top-left", "widthFraction": 0.142, "marginFraction": 0.04}
+}

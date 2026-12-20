@@ -19,7 +19,11 @@ internal static class Direction
 }
 
 public readonly record struct Push(int Box, char Direction);
-public readonly record struct Position(CellSet Boxes, int Region);
+public readonly record struct Position(CellSet Boxes, int Region)
+{
+    /// <summary>Crates occupying different squares in two positions on the same board.</summary>
+    public static int BoxDifference(Position a, Position b) => a.Boxes.Count - a.Boxes.Intersect(b.Boxes).Count;
+}
 
 public sealed class SokobanGame : IGame<Position, Push>
 {

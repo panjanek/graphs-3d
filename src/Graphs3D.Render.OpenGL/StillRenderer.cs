@@ -23,6 +23,7 @@ public sealed class StillRenderer : IDisposable
     private readonly Storage links;
     private readonly Storage route;
     private readonly Storage births;
+    private readonly List<(Storage Points, int Length, Vector3 Color)> alternatives = [];
     private readonly GraphStyle style;
     private readonly float fadeSeconds;
     private readonly bool growing;
@@ -33,10 +34,19 @@ public sealed class StillRenderer : IDisposable
     private SKBitmap? pixels, frame;
 
     public StillRenderer(Scene scene, GraphStyle? style = null, float[]? birthTimes = null, float fadeSeconds = 0,
-        RenderStats? stats = null, Culling culling = Culling.Auto)
+        RenderStats? stats = null, Culling culling = Culling.Auto, int[][]? alternativePaths = null)
     {
         this.stats = stats;
         this.style = style ?? GraphStyle.Harbor;
+        // Copy only the fork interiors and shared endpoints before sampling.
+        // Keeping these separate leaves the context selection and camera intact.
+        if (alternativePaths != null)
+            foreach (var path in alternativePaths)
+            {
+                var data = path.Select(id => new Vector4(scene.Points[id].Xyz, birthTimes?[id] ?? 0)).ToArray();
+                var color = alternatives.Count == 0 ? this.style.Alternative : this.style.Alternative2;
+                alternatives.Add((Storage.Upload(data), data.Length, color));
+            }
         long start = Stopwatch.GetTimestamp();
         (scene, birthTimes) = this.style.PreserveBranches
             ? scene.SampleBranches(this.style, birthTimes)
@@ -57,7 +67,9 @@ public sealed class StillRenderer : IDisposable
         births = Storage.Upload(birthTimes ?? Array.Empty<float>());
         if (stats != null)
         {
-            stats.DrawBufferBytes = points.Bytes + links.Bytes + route.Bytes + births.Bytes;
+            stats.DrawBufferBytes = points.Bytes + links.Bytes + route.Bytes + births.Bytes
+                + alternatives.Sum(a => a.Points.Bytes);
+            stats.AlternativeSegments = alternatives.Select(a => a.Length - 1).ToArray();
             stats.RouteNodes = scene.Route.Length;
             stats.UploadedLinks = scene.Links.Length;
             stats.UploadedNodes = scene.Points.Length;
@@ -151,38 +163,45 @@ public sealed class StillRenderer : IDisposable
         camera.Apply(nodes, options, scene);
         camera.Apply(edges, options, scene);
         GL.Enable(EnableCap.DepthTest);
-        for (int pass = 0; pass <= (options.ShowRoute ? 1 : 0); pass++)
+        GL.Clear(ClearBufferMask.DepthBufferBit);
+        if (style.NodeOpacity < 1 || style.DeadOpacity < 1) GL.DepthMask(false);
+        nodes.Use();
+        nodes.Set("highlight", 0);
+        if (cull) GL.DrawArraysIndirect(PrimitiveType.Triangles, IntPtr.Zero);
+        else GL.DrawArraysInstanced(PrimitiveType.Triangles, 0, 6, scene.Points.Length);
+        timer?.Mark("nodes");
+        GL.DepthMask(false);
+        edges.Use();
+        edges.Set("highlight", 0);
+        if (cull) GL.DrawArraysIndirect(PrimitiveType.Triangles, (IntPtr)16);
+        else GL.DrawArraysInstanced(PrimitiveType.Triangles, 0, 6, scene.Links.Length);
+        timer?.Mark("links");
+        GL.DepthMask(true);
+
+        if (options.ShowRoute)
         {
-            // Keep the solution readable through the surrounding graph. Its spheres
-            // still occlude one another according to their actual surface depth.
-            GL.Clear(ClearBufferMask.DepthBufferBit);
-            if (pass == 0 && (style.NodeOpacity < 1 || style.DeadOpacity < 1))
-                GL.DepthMask(false);
-            nodes.Use();
-            nodes.Set("highlight", pass);
-            if (pass == 0 && cull) GL.DrawArraysIndirect(PrimitiveType.Triangles, IntPtr.Zero);
-            else GL.DrawArraysInstanced(PrimitiveType.Triangles, 0, 6,
-                pass == 0 ? scene.Points.Length : scene.Route.Length);
-            if (pass == 0) timer?.Mark("nodes");
-            GL.DepthMask(false);
-            edges.Use();
-            edges.Set("highlight", pass);
-            if (pass == 0 && cull) GL.DrawArraysIndirect(PrimitiveType.Triangles, (IntPtr)16);
-            else GL.DrawArraysInstanced(PrimitiveType.Triangles, 0, 6,
-                pass == 0 ? scene.Links.Length : scene.Route.Length - 1);
-            if (pass == 0) timer?.Mark("links");
-            if (pass == 1)
+            // Composite the primary route last so shared nodes keep its color.
+            for (int i = alternatives.Count - 1; i >= 0; i--)
             {
-                // Transparent halos must never populate the depth buffer.
-                nodes.Use();
-                nodes.Set("highlight", 2);
-                GL.DrawArraysInstanced(PrimitiveType.Triangles, 0, 6, scene.Route.Length);
-                GL.Disable(EnableCap.DepthTest);
-                nodes.Set("highlight", 3);
-                if (options.ShowMarker) GL.DrawArrays(PrimitiveType.Triangles, 0, 6);
-                timer?.Mark("route");
+                var (data, length, color) = alternatives[i];
+                data.Bind(0);
+                nodes.Set("alternativeLength", length);
+                edges.Set("alternativeLength", length);
+                nodes.Set("alternativeColor", color);
+                edges.Set("alternativeColor", color);
+                DrawRoute(length);
             }
-            GL.DepthMask(true);
+            if (alternatives.Count != 0)
+            {
+                points.Bind(0);
+                nodes.Set("alternativeLength", 0);
+                edges.Set("alternativeLength", 0);
+            }
+            DrawRoute(scene.Route.Length);
+            GL.Disable(EnableCap.DepthTest);
+            nodes.Set("highlight", 3);
+            if (options.ShowMarker) GL.DrawArrays(PrimitiveType.Triangles, 0, 6);
+            timer?.Mark("route");
         }
 
         long read = Stopwatch.GetTimestamp();
@@ -227,6 +246,24 @@ public sealed class StillRenderer : IDisposable
         return destination;
     }
 
+    // Each path is visible through context, with depth among its own spheres.
+    // Transparent halos and strokes must never populate the depth buffer.
+    private void DrawRoute(int length)
+    {
+        GL.Clear(ClearBufferMask.DepthBufferBit);
+        nodes.Use();
+        nodes.Set("highlight", 1);
+        GL.DrawArraysInstanced(PrimitiveType.Triangles, 0, 6, length);
+        GL.DepthMask(false);
+        edges.Use();
+        edges.Set("highlight", 1);
+        GL.DrawArraysInstanced(PrimitiveType.Triangles, 0, 6, length - 1);
+        nodes.Use();
+        nodes.Set("highlight", 2);
+        GL.DrawArraysInstanced(PrimitiveType.Triangles, 0, 6, length);
+        GL.DepthMask(true);
+    }
+
     public void Dispose()
     {
         GL.DeleteVertexArray(vao);
@@ -238,6 +275,7 @@ public sealed class StillRenderer : IDisposable
         route.Dispose();
         visibility?.Dispose();
         births.Dispose();
+        foreach (var path in alternatives) path.Points.Dispose();
         sky.Dispose();
         edges.Dispose();
         nodes.Dispose();

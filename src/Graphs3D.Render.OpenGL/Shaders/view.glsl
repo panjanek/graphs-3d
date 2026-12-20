@@ -12,15 +12,19 @@ ivec2 linkAt(int id) {
     return ivec2(ids);
 }
 uniform int growing;
+uniform int alternativeLength;
+uniform vec3 alternativeColor;
 uniform float frameTime, fadeSeconds;
 uniform vec3 backgroundColor, hazeColor, reachableColor, deadColor, unknownColor, completedColor, aheadColor;
 uniform float edgeOpacity, glowAmount, nodeScale;
 uniform float nodeOpacity, deadOpacity, deadEdgeOpacity;
 uniform int flatStyle;
 
+// Alternative overlays store their own XYZ and birth time in a short buffer.
+float birth(int id) { return alternativeLength>0 ? points[id].w : births[id]; }
 float growth(int id) {
     if (growing==0) return 1.0;
-    float age=frameTime-births[id];
+    float age=frameTime-birth(id);
     return fadeSeconds==0.0 ? step(0.0,age) : smoothstep(0.0,fadeSeconds,age);
 }
 uniform vec3 eye, rightAxis, upAxis, forwardAxis;
@@ -51,6 +55,7 @@ float linkWidth(float zoom) {
     return max(scale()*zoom*(closeView!=0 ? .9 : mix(1.15,0.54,density)),0.32/samples);
 }
 vec3 routeColor(float index) {
+    if (alternativeLength>0) return alternativeColor;
     return index <= cursor ? completedColor : aheadColor;
 }
 vec3 sky(vec2 uv) {

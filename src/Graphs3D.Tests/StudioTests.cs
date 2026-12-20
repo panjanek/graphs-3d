@@ -39,6 +39,54 @@ public class StudioTests
     private static Replay Solve(Recipe recipe) =>
         Replay.FromPushes(recipe.Game, SokobanSolver.Solve(recipe.Game).Moves);
 
+    [Test]
+    public void BakeAndReloadTwoPlayableAlternativesWithoutChangingThePrimary()
+    {
+        string text = Shot.Replace("online45", "online5").Replace("\"radius\":2,", "");
+        var plain = Load(text);
+        var recipe = Load(text.Replace("\"nodeFraction\":0.4", """
+            "nodeFraction":0,"alternatives":{"count":2},
+            "colors":{"alternative":"#FF0000","alternative2":"#0000FF"}
+            """));
+        Assert.That(recipe.Scene.Key(recipe.Game), Is.EqualTo(plain.Scene.Key(plain.Game)));
+        Assert.That(recipe.Style.Alternative, Is.EqualTo(Vector3.UnitX));
+        Assert.That(recipe.Style.Alternative2, Is.EqualTo(Vector3.UnitZ));
+        var replay = Solve(recipe);
+        var graph = recipe.Scene.BuildGraph(recipe.Game, replay, default);
+        var scene = Scene.Prepare(graph, 11);
+        string file = Path.Combine(dir, "test.scene");
+        SceneCache.Save(file, scene, replay);
+        var (plan, hash) = TakePlan.LoadOrBake(recipe, scene, replay, file, false, TextWriter.Null, default);
+        Assert.That(plan.Frames, Is.EqualTo(TakePlan.Build(plain, scene, replay)));
+        Assert.That(plan.Alternatives, Has.Length.EqualTo(2));
+        var output = new StringWriter();
+        var (cached, cachedHash) = TakePlan.LoadOrBake(recipe, scene, replay, file, false, output, default);
+        Assert.That(output.ToString(), Does.Contain("Loaded take"));
+        Assert.That(cachedHash, Is.EqualTo(hash));
+        foreach (var path in cached.Alternatives!)
+        {
+            var other = Replay.Verify(recipe.Game, path.Moves);
+            Assert.That(other.Pushes, Is.EqualTo(replay.Pushes));
+            Assert.That(other.Positions.Take(path.Split + 1), Is.EqualTo(replay.Positions.Take(path.Split + 1)));
+            Assert.That(other.Positions.Skip(path.Rejoin), Is.EqualTo(replay.Positions.Skip(path.Rejoin)));
+            Assert.That(path.Nodes.Select(i => graph.Nodes[i].State),
+                Is.EqualTo(other.Positions.Skip(path.Split).Take(path.Nodes.Length)));
+            Assert.That(path.Nodes[1..^1].Intersect(scene.Route), Is.Empty);
+        }
+        Assert.That((recipe.Alternatives! with { MinSpan = 100 }).Find(recipe.Game, graph, default), Is.Empty);
+        Assert.Throws<InvalidDataException>(() =>
+            (recipe.Alternatives! with { ToPush = 9 }).Find(recipe.Game, graph, default));
+    }
+
+    [TestCase("\"alternatives\":{\"count\":3}")]
+    [TestCase("\"alternatives\":{\"minSpan\":1}")]
+    [TestCase("\"alternatives\":{\"fromPush\":3,\"toPush\":3}")]
+    [TestCase("\"alternatives\":{\"depth\":4}")]
+    [TestCase("\"alternatives\":true")]
+    [TestCase("\"alternatives\":{},\"route\":\"hidden\"")]
+    public void RejectsInvalidAlternativeSettings(string fields) =>
+        Assert.Throws<InvalidDataException>(() => Load(Shot.Replace("\"nodeFraction\":0.4", fields)));
+
     // 0 -> 1 -> 2 wins. 3 and 4 form a losing cycle. State 4 can also
     // be reached via the longer, solvable branch 1 -> 5 -> 6 -> 4.
     private sealed class Branches : IGame<int, int>

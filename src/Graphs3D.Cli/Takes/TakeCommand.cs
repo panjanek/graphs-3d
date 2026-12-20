@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
+using Graphs3D.Core;
+using Graphs3D.Core.Sokoban;
 using Graphs3D.Render.OpenGL;
 
 namespace Graphs3D.Cli.Takes;
@@ -105,14 +107,24 @@ internal static class TakeCommand
         using var builder = new SceneBuilder(recipe.Game, recipe.Scene, output, token, stats);
         if (check)
         {
-            recipe.Camera.ValidateAnchors(builder.Solve());
+            var solution = builder.Solve();
+            recipe.Camera.ValidateAnchors(solution);
+            if (recipe.Alternatives is { } settings)
+            {
+                var graph = recipe.Scene.BuildGraph(recipe.Game, solution, token);
+                settings.Report(settings.Find(recipe.Game, graph, token), output);
+            }
             output.WriteLine("Recipe valid.");
             return 0;
         }
 
         string sceneFile = Path.Combine(cache, recipe.Scene.Key(recipe.Game) + ".scene");
-        var (scene, replay) = builder.LoadOrBake(sceneFile, rebake, recipe.Camera.ValidateAnchors);
-        var (plan, hash) = TakePlan.LoadOrBake(recipe, scene, replay, sceneFile, rebake, output, token);
+        GameGraph<Position, Push>? directed = null;
+        var (scene, replay) = builder.LoadOrBake(sceneFile, rebake, recipe.Camera.ValidateAnchors,
+            recipe.NeedsDirectedGraph ? graph => directed = graph : null);
+        var (plan, hash) = TakePlan.LoadOrBake(recipe, scene, replay, sceneFile, rebake, output, token, directed);
+        directed = null;
+        recipe.Alternatives?.Report(plan.Alternatives ?? [], output);
         if (!take && !strip)
         {
             stats?.Save(scene, output);
@@ -121,7 +133,7 @@ internal static class TakeCommand
 
         string device = builder.UseGpu();
         using var renderer = new StillRenderer(scene, recipe.Style, plan.Births, recipe.Growth?.FadeSeconds ?? 0,
-            stats?.Graphics, culling);
+            stats?.Graphics, culling, plan.Alternatives?.Select(p => p.Nodes).ToArray());
         (StillOptions Options, IBoardOverlay? Board) Frame(int index)
         {
             var sample = plan.Frames[index];

@@ -4,6 +4,8 @@ Start with [Boxoban 634](boxoban634-follow.take.json) for the clearest decisions
 
 | Shot | Scene positions | Suggested frames | What to look for |
 |---|---:|---|---|
+| [Boxoban 331 flyby](boxoban331-alternatives.take.json) | 1,176 | 0–720 | Two 22-push branches with a shared opening and finish |
+| [Boxoban 348 forks](boxoban348-alternatives.take.json) | 1,100 | 282–382 | At push 18 the amber branch rejoins and the cyan branch begins |
 | [Boxoban 530 orbit](boxoban530-orbit.take.json) | 73 | 0–720 | A loop around twelve consecutive forced decisions |
 | [Boxoban 634 follow](boxoban634-follow.take.json) | 629 | 0–960 | Enter a junction, then thread a narrow passage |
 | [Classic 1 growth](classic1-sprout.take.json) | 2,288 | 0–960 | Pull back while the solution and its two outer layers grow |
@@ -34,6 +36,38 @@ Set `look.route` to `full` for one unbroken bright path. To compare the three pa
 Signal is a good starting point. Voltage separates the solution from the losses by brightness as well as hue. All three group unknown and solvable side positions together. For a diagnostic view, override `look.colors.unknown` with a separate color. Unknown means some successor was omitted and the available graph gives no proof either way.
 
 For a large flyby, start at `nodeOpacity: 0.12`, `deadOpacity: 0.59`, `edgeOpacity: 0.43` and `deadEdgeOpacity: 0.75`. Context uses alpha blending in stable draw order, so overlapping translucent nodes approximate depth. The path has its own depth pass.
+
+## Alternative winning paths
+
+On [Boxoban 331](boxoban331-alternatives.take.json), follow the white marker along the green route. After six pushes (2.60 s) the amber path splits off. Both paths spend 22 pushes apart and reach the same crate arrangement and player region at push 28 (8.07 s). The last 13 pushes are shared. Both solutions are optimal at 41 pushes. [Boxoban 348](boxoban348-alternatives.take.json) has two consecutive forks along a 24-push solution. Try frame 382.
+
+```json
+"look": {
+  "palette": "signal",
+  "route": "full",
+  "alternatives": {"count": 2, "minSpan": 5, "fromPush": 0, "toPush": 24},
+  "colors": {"alternative": "#FFBF00", "alternative2": "#0AF5FF"}
+}
+```
+
+Omit `alternatives` to keep the original view. An empty object requests one path. All four fields are optional.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `count` | 1 | At most one or two forks. Their interiors share no nodes with the primary path or each other. |
+| `minSpan` | 3 | Minimum number of primary pushes between split and rejoin, at least 2. |
+| `fromPush` | 0 | Earliest allowed split. Zero is the initial position. |
+| `toPush` | Last push | Latest allowed rejoin, inclusive. |
+
+Rings mark the junctions. The marker, board, trail and camera anchors still follow the primary solution. The extra strokes keep their colors throughout the shot and respect animated reveals. Each has a separate buffer for its positions and reveal times, so even zero sampling fractions preserve the strokes. Adding them leaves the context sample and settled layout unchanged. The graphics stats report their push counts in `alternativeSegments`.
+
+The search uses directed pushes in the selected graph. It works backwards from possible rejoins, accounting for the cost of the remaining solution. It favors wide forks, breaking ties by how many crate squares differ along the way. Each replacement uses at most as many pushes as the original segment. If the solver proved a minimum, every highlighted solution has that same push count. Otherwise the replay establishes a win without proving optimality.
+
+`recipe check` and `bake` report the split and rejoin indices. The CLI reconstructs and checks each complete solution including walks after the rejoin, since the player may arrive on a different square. The cached take table stores each full `moves` string and only the fork's node IDs, including both endpoints. A new take can rebuild the directed graph from the cached replay. A cached take skips that search.
+
+If fewer paths are found than requested, the CLI reports the shortfall and renders the available paths. Try a wider interval, smaller `minSpan`, or higher scene graph limits such as `radius`, `maxSideMoves` and `maxNodes`. Changing the display sample cannot recover omitted pushes.
+
+For a bundled example, add `"alternatives": {"count": 2, "minSpan": 5}` inside `look` in a copy of [Classic 2a branches](classic2a-branches.take.json). Frame 60 shows the 107-push and 103-push branches against the same 19,342 sampled positions as the original take.
 
 ## Sampling connected branches
 
@@ -102,14 +136,17 @@ if (!(Test-Path examples/levels/hard.txt)) {
 
 Use `{"type":"sokoban","level":"levels/hard.txt","puzzle":634}` in a scene under `examples`. Puzzle numbers are the printed numeric headings. The reader accepts plain headings or a leading semicolon, blank or `~` separators and standard ASCII Sokoban tiles including `+` for a player on a goal and `*` for a crate on a goal. Omitting `puzzle` keeps the original [map format](../src/Graphs3D.Cli/README.md#map-format).
 
-### Finding corridors
+### Finding corridors and forks
 
 The [CPU survey](levels/Survey.cs) takes a pack, first and last labels (inclusive) and a per-level solver expansion budget. Run with the .NET 10 SDK. It emits CSV. An exhausted budget leaves the graph columns empty.
 
 ```powershell
 dotnet run -c Release --file examples/levels/Survey.cs -- examples/levels/hard.txt 0 999 25000
+dotnet run -c Release --file examples/levels/Survey.cs -- examples/levels/hard.txt 0 999 25000 --alternatives
 dotnet run -c Release --file examples/levels/Survey.cs -- examples/levels/default.txt 1 1 500000
 ```
+
+Use `--alternatives` to append `Split`, `Rejoin`, `Span` and the same three columns for a second candidate. Each candidate spans at least three pushes. To find a long fork with a shared opening and finish, filter for `Split > 0` and `Rejoin < Pushes`, then sort by descending `Span`. Check the chosen level with your actual recipe to verify the replay under its graph limits.
 
 The survey grows up to 100,000 positions from the chosen solution with terminal pruning and no radius limit. A forced decision with a trap has exactly one possible escape and at least one provably losing alternative. A narrow run allows one or two escapes and requires a trap at every decision. Unknown successors count as possible escapes. Incomplete decisions break the run. `NarrowStart` counts prior pushes, starting at zero. These are push decisions. Free walking within a connected region is folded into one position.
 
@@ -126,5 +163,4 @@ The solver found minimum-push routes for all 1,000 Boxoban puzzles in this pack.
 
 ## Next experiments
 
-1. **Highlight alternatives.** Compute reverse distances to solved positions. Find at most two other segments that diverge and rejoin well apart, verify their moves and show them with a secondary stroke. Label minimum routes only when the search proves optimality.
-2. **Simulate live expansion.** Queue new positions around upcoming pushes, seed each near its parent and relax just the new region while damping old positions. Record discovery events and checkpoint the simulation for deterministic seeks. Keep the current fixed graph for cuts that need identical framing.
+**Simulate live expansion.** Queue new positions around upcoming pushes, seed each near its parent and relax just the new region while damping old positions. Record discovery events and checkpoint the simulation for deterministic seeks. Keep the current fixed graph for cuts that need identical framing.

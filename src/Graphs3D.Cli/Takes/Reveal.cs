@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Graphs3D.Core;
 using Graphs3D.Core.Sokoban;
 using Graphs3D.Render.OpenGL;
 
@@ -33,7 +34,8 @@ internal sealed record Reveal(bool BreadthFirst, Curve Fraction, float FadeSecon
         return new(type == "breadth-first", fraction, fade);
     }
 
-    public float[] Bake(Recipe recipe, Scene scene, Replay replay, CancellationToken token)
+    public float[] Bake(Recipe recipe, Scene scene, Replay replay, CancellationToken token,
+        GameGraph<Position, Push>? directed = null)
     {
         int n = scene.Points.Length;
         var births = new float[n];
@@ -55,12 +57,8 @@ internal sealed record Reveal(bool BreadthFirst, Curve Fraction, float FadeSecon
         var order = Enumerable.Range(0, n);
         if (BreadthFirst)
         {
-            // The original scene cache only stores undirected springs. Recover the
-            // directed distances once from the same deterministic selection.
-            var graph = recipe.Scene.BuildGraph(recipe.Game, replay, token);
-            if (graph.Nodes.Count != n || !graph.Route.SequenceEqual(scene.Route))
-                throw new InvalidDataException("Cached scene no longer matches the game graph. Use --rebake.");
-            order = order.OrderBy(i => graph.Nodes[i].Depth);
+            directed ??= recipe.Scene.BuildGraph(recipe.Game, replay, token);
+            order = order.OrderBy(i => directed.Nodes[i].Depth);
         }
 
         int rank = 0;

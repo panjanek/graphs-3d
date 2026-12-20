@@ -15,6 +15,7 @@ void main() {
     float fog = visibility(z);
     if (kind==1) {
         float width=clamp(zoom,0.68,1.9)*(closeView!=0 ? 3.35 : mix(2.4,1.45,density))*scale();
+        if (alternativeLength>0) width*=.82;
         float core=1.0-smoothstep(width-0.56/samples,width+0.56/samples,dist);
         float halo=0.36*glowAmount*exp(-dist/max(0.1,2.45*width));
         vec3 glow=routeColor(rank);

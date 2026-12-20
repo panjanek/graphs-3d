@@ -14,6 +14,18 @@ public sealed record GameGraph<TState, TMove>(
 /// <summary>Explore actual game moves independently of the solver's pruning and search order.</summary>
 public static class GraphBuilder
 {
+    // Flat reverse adjacency avoids a list and a backing array per position.
+    // Count into ends, then decrement each end into its own start offset.
+    internal static (int[] Offsets, int[] Parents) Incoming<TMove>(int nodes, IReadOnlyList<Edge<TMove>> edges)
+    {
+        var offsets = new int[nodes + 1];
+        foreach (var edge in edges) offsets[edge.To]++;
+        for (int i = 1; i < offsets.Length; i++) offsets[i] += offsets[i - 1];
+        var parents = new int[edges.Count];
+        foreach (var edge in edges) parents[--offsets[edge.To]] = edge.From;
+        return (offsets, parents);
+    }
+
     public static GameGraph<TState, TMove> Build<TState, TMove>(
         IGame<TState, TMove> game, Func<TState, bool> isGoal, int maxNodes,
         IReadOnlyList<TState>? route = null, CancellationToken cancellationToken = default,
@@ -94,13 +106,7 @@ public static class GraphBuilder
         }
 
         if (reserved.Count != 0) throw new ArgumentException("Unreachable route position.", nameof(route));
-        // Flat reverse adjacency avoids a list and a backing array per position.
-        // Count into ends, then decrement each end into its own start offset.
-        var incoming = new int[nodes.Count + 1];
-        foreach (var edge in edges) incoming[edge.To]++;
-        for (int i = 1; i < incoming.Length; i++) incoming[i] += incoming[i - 1];
-        var parents = new int[edges.Count];
-        foreach (var edge in edges) parents[--incoming[edge.To]] = edge.From;
+        var (incoming, parents) = Incoming(nodes.Count, edges);
         ReadOnlySpan<int> ParentsOf(int child) => parents.AsSpan(incoming[child], incoming[child + 1] - incoming[child]);
 
         var routeIds = route.Select(state => ids[state]).ToArray();

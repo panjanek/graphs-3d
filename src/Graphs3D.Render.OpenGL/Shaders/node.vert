@@ -10,13 +10,13 @@ uniform int markerVisible;
 flat out float haloOpacity;
 void main() {
     bool marker = highlight==3;
-    int id=marker ? 0 : (highlight>0 ? route[gl_InstanceID] : instanceId(false));
+    int id=alternativeLength>0 ? gl_InstanceID : marker ? 0 : (highlight>0 ? route[gl_InstanceID] : instanceId(false));
     float amount = marker ? 1.0 : growth(id);
     if (amount<=0.001) { gl_Position=vec4(0,0,2,1); return; }
     vec4 node = marker ? vec4(markerPosition,1) : points[id];
     haloOpacity = highlight==2 && markerVisible!=0 ? smoothstep(0.0,0.35,distance(node.xyz,markerPosition)) : 1.0;
     center = camera(node.xyz);
-    tag = int(node.w);
+    tag = alternativeLength>0 ? id+1 : int(node.w);
     if (pathLength==0 && tag>0) tag=-1;
     if ((tag>0) != (highlight>0)) {
         gl_Position=vec4(0,0,2,1); return;
@@ -28,6 +28,7 @@ void main() {
     float r=marker ? 0.145 : (tag>0 ? 0.107 : 0.072);
     float px=clamp(r*focal/center.z,minPixels*scale(),(tag>0 ? 33 : 26)*scale());
     if (!marker) px*=amount*nodeScale;
+    if (alternativeLength>0 && tag!=1 && tag!=alternativeLength) px*=.86;
     if (closeView!=0) {
         // Shrink near occluders out of view instead of leaving dark silhouettes.
         px*=smoothstep(0.32,0.73,center.z/distanceScale);

@@ -24,6 +24,7 @@ public class GpuScaleTests
             CompareCulling();
             CompareCulling(GraphStyle.Signal with { NodeOpacity = .25f, DeadOpacity = .7f });
             CheckCrossLinkFade();
+            CheckAlternatives();
             CompareDenseFallback();
         }
         finally { GLFWProvider.CheckForMainThread = check; }
@@ -157,6 +158,39 @@ public class GpuScaleTests
         Assert.That(faded.AsSpan().SequenceEqual(Draw(.3f, Culling.On)), Is.True);
         int red = 4 * ((options.Height / 2) * options.Width + options.Width / 2);
         Assert.That(faded[red], Is.GreaterThan(hidden[red]).And.LessThan(full[red]));
+    }
+
+    private static void CheckAlternatives()
+    {
+        var scene = new Scene(
+            [new(-2, -1, 0, 1), new(0, -1, 0, 2), new(2, -1, 0, 3),
+             new(-1, 0, 0, -1), new(0, 0, 0, -1), new(1, 0, 0, -1),
+             new(-1, 1, 0, -1), new(0, 1, 0, -1), new(1, 1, 0, -1)],
+            [new(0, 1), new(1, 2), new(0, 3), new(3, 4), new(4, 5), new(5, 2),
+             new(0, 6), new(6, 7), new(7, 8), new(8, 2), new(4, 7)], [0, 1, 2]);
+        var style = GraphStyle.Signal with
+        {
+            PreserveBranches = true, NodeFraction = 0, LinkFraction = 0,
+            NodeOpacity = 0, EdgeOpacity = 0, Alternative = Vector3.UnitX, Alternative2 = Vector3.UnitZ
+        };
+        var options = new StillOptions(640, 360, 1, FollowDistance: 5, ShowMarker: false,
+            View: new FrameView(new(0, 0, 5), Vector3.Zero, 0, 45));
+        float[] births = [0, 0, 0, 1, 1, 1, 1, 1, 1];
+        int[][] paths = [[0, 3, 4, 5, 2], [0, 6, 7, 8, 2]];
+        using var plain = new StillRenderer(scene, style, births);
+        using var direct = new StillRenderer(scene, style, births, culling: Culling.Off, alternativePaths: paths);
+        using var culled = new StillRenderer(scene, style, births, culling: Culling.On, alternativePaths: paths);
+        var late = options with { Time = 2 };
+        var pixels = direct.Draw(late).Bytes;
+        Assert.That(culled.Draw(late).Bytes, Is.EqualTo(pixels));
+        int At(int y) => 4 * (y * options.Width + 320);
+        Assert.That(pixels[At(180)], Is.GreaterThan(200)); // Red center, absent from context
+        Assert.That(pixels[At(93) + 2], Is.GreaterThan(200)); // Blue second branch
+        Assert.That(pixels[At(137) + 2], Is.LessThan(30)); // No stroke along the cross-link
+        Assert.That(direct.Draw(options).Bytes[At(180)], Is.LessThan(30)); // Before birth
+        var hidden = late with { ShowRoute = false };
+        Assert.That(direct.Draw(hidden).Bytes, Is.EqualTo(plain.Draw(hidden).Bytes));
+        Assert.That(direct.Draw(late).Bytes, Is.EqualTo(pixels));
     }
 
     private static void CompareDenseFallback()

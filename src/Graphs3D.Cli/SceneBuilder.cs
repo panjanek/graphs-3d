@@ -61,7 +61,8 @@ internal sealed class SceneBuilder(SokobanGame game, SceneSettings settings, Tex
         return replay;
     }
 
-    public (Scene Scene, Replay Replay) LoadOrBake(string file, bool rebake, Action<Replay>? validate = null)
+    public (Scene Scene, Replay Replay) LoadOrBake(string file, bool rebake, Action<Replay>? validate = null,
+        Action<GameGraph<Position, Push>>? onBuilt = null)
     {
         token.ThrowIfCancellationRequested();
         if (!rebake && File.Exists(file))
@@ -82,6 +83,7 @@ internal sealed class SceneBuilder(SokobanGame game, SceneSettings settings, Tex
         validate?.Invoke(replay);
         var timer = Stopwatch.StartNew();
         var graph = settings.BuildGraph(game, replay, token);
+        onBuilt?.Invoke(graph);
         if (stats != null) stats.GraphMs = timer.Elapsed.TotalMilliseconds;
         output.WriteLine($"Built {graph.Nodes.Count} nodes, {graph.Edges.Count} directed edges in {timer.Elapsed.TotalSeconds:F2}s.");
         UseGpu();
